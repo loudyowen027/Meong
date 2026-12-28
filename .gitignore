@@ -1,0 +1,19 @@
+# Only what is listed here can be uploaded. Everything else (backups, configs, cat memories, test results, exes) stays on this PC.
+/*
+!/.gitignore
+!/.gitattributes
+!/README.md
+!/README.id.md
+!/app.manifest
+!/build.ps1
+!/Meong.ico
+!/installer/
+!/src/
+!/tests/
+src/*
+!src/*.cs
+installer/*
+!installer/*.cs
+tests/*
+!tests/*.cs
+!tests/jalan.sh

@@ -1,0 +1,356 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Drawing;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Threading;
+using System.Windows.Forms;
+using Microsoft.Win32;
+
+namespace Meong
+{
+    static class Program
+    {
+        [STAThread]
+        static void Main()
+        {
+            bool first; string own = Environment.GetEnvironmentVariable("MEONG_DIR"); // a sandbox for tests doesn't count as the Meong of the user
+            using (Mutex m = new Mutex(true, "Local\\MeongAssistant" + (own == null ? "" : own.Replace('\\', '/')), out first))
+            {
+                if (!first) { IntPtr w = Native.FindWindow(null, PetForm.WindowTitle); if (w != IntPtr.Zero) Native.PostMessage(w, App.MsgCall, IntPtr.Zero, IntPtr.Zero); return; }
+                Native.SetProcessDPIAware();
+                Application.EnableVisualStyles();
+                Application.SetCompatibleTextRenderingDefault(false);
+                Application.ThreadException += delegate(object s, ThreadExceptionEventArgs e) { App.Log(e.Exception); };
+                App app = new App(Config.Load());
+                Application.Run(app);
+                GC.KeepAlive(m);
+            }
+            if (!App.Again) return; // only now: a new Meong gives up while the old one still holds the mutex
+            try { ProcessStartInfo si = new ProcessStartInfo(Application.ExecutablePath); si.UseShellExecute = false; Process.Start(si).Dispose(); }
+            catch (Exception e) { App.Log(e); MessageBox.Show(L.T("Meong closed but couldn't open again. Please open it yourself.\n\n", "Meong udah ketutup, tapi gagal dibuka lagi. Buka sendiri ya.\n\n") + e.Message, "Meong", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
+        }
+    }
+
+    sealed class App : ApplicationContext
+    {
+        public const int MaxCats = 5; // a fixed family: also the ones that are away count, see Lives.Known
+        public static readonly int MsgCall = Native.RegisterWindowMessage("MeongCallCats");
+        const string RunKey = "Software\\Microsoft\\Windows\\CurrentVersion\\Run";
+
+        public readonly Config Cfg;
+        public readonly List<PetForm> Pets = new List<PetForm>();
+        public readonly SynchronizationContext Ui;
+        public readonly Random Rnd = new Random();
+        public static readonly float Dpi = GetDpi();
+        readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer();
+        readonly Stopwatch clock = Stopwatch.StartNew();
+        readonly Native.WinEvent hookProc; readonly IntPtr hook;
+        readonly NotifyIcon tray;
+        long lastTop, lastFs, lastKeep; PetForm told;
+        public Ball Ball; public Wand Wand; public static bool Again; // Again: start a new Meong after this one is closed
+        public IntPtr MovingWindow;
+
+        static float GetDpi() { using (Graphics g = Graphics.FromHwnd(IntPtr.Zero)) return g.DpiX / 96f; }
+        public static int S(int v) { return (int)Math.Round(v * Dpi); }
+        public long Now { get { return clock.ElapsedMilliseconds; } }
+
+        public App(Config cfg)
+        {
+            Cfg = cfg; Cli.Cfg = cfg;
+            if (!(SynchronizationContext.Current is WindowsFormsSynchronizationContext)) SynchronizationContext.SetSynchronizationContext(new WindowsFormsSynchronizationContext());
+            Ui = SynchronizationContext.Current;
+            Rectangle wa = Screen.PrimaryScreen.WorkingArea;
+            for (int i = 0; i < cfg.Cats.Count; i++) Spawn(cfg.Cats[i], wa.Right - S(180) - i * S(130), wa.Bottom);
+            Cfg.Save(); // new cats got their permanent id
+            timer.Tick += delegate { Tick(); }; timer.Interval = 30; timer.Start();
+            // rare system events (focus, window move start/end, minimize) let the cats idle instead of polling
+            hookProc = OnWinEvent;
+            hook = Native.SetWinEventHook(3, 0x17, IntPtr.Zero, hookProc, 0, 0, 2);
+            tray = new NotifyIcon(); tray.Text = TrayText; tray.Icon = CatIcon(); tray.Visible = true;
+            ContextMenuStrip tm = new ContextMenuStrip(); tm.Items.Add("-");
+            tm.Opening += delegate(object s, System.ComponentModel.CancelEventArgs e) { e.Cancel = false; Clear(tm.Items); TrayItems(tm.Items); MenuLook.On(tm, Cfg); };
+            tray.ContextMenuStrip = tm;
+            tray.MouseDoubleClick += delegate { CallCats(); };
+            tray.BalloonTipClicked += delegate { if (told != null && Pets.Contains(told)) told.OpenChat(); };
+        }
+
+        static Icon CatIcon()
+        {
+            Palette p = Palette.Get("oren");
+            Canvas c = Sprites.Draw(p, Pose.Sit, 0, false, false, Bub.None, 0);
+            int[] px = Sprites.Rasterize(c, p, 1);
+            using (Bitmap b = new Bitmap(32, 32))
+            {
+                for (int y = 0; y < 32; y++) for (int x = 0; x < 32; x++) b.SetPixel(x, y, Color.FromArgb(px[(y + 12) * Canvas.W + x + 4]));
+                return Icon.FromHandle(b.GetHicon());
+            }
+        }
+
+        public PetForm Spawn(CatCfg c, int x, int feetY)
+        {
+            PetForm p = new PetForm(this, c, x, feetY); Pets.Add(p); p.Appear(); return p;
+        }
+
+        // ---------------------------------------------------------------- the family: at most five cats, always the same ones
+        static string Full { get { return L.T("All ", "Semua ") + MaxCats + L.T(" cats are already here.", " kucing udah di sini."); } }
+        /// <summary>Who can come: the cats that are away, and a new one as long as there are fewer than five.</summary>
+        public static List<Choice> Adds()
+        {
+            List<Choice> l = new List<Choice>(); foreach (Life x in Lives.Away()) { Choice o = new Choice(x.Id, x.Cat.Name, L.T("Comes back · ", "Balik lagi · ") + x.RankName, false); o.Dot = Palette.Get(x.Cat.Color).C[2]; l.Add(o); }
+            if (Lives.Known().Count < MaxCats) l.Add(new Choice("new", L.T("A new cat", "Kucing baru"), L.T("You give it a name", "Lo yang kasih nama"), false)); return l;
+        }
+        /// <summary>Lets the chosen cat come; a new one is asked for its name right away. Null when it worked.</summary>
+        public string Add(string id, PetForm by)
+        {
+            if (id != "new") { Life l = Lives.Away().Find(delegate(Life x) { return x.Id == id; }); return l == null ? Full : Recall(l); }
+            int n = Pets.Count; Duplicate(by); if (Pets.Count > n) NameCat(Pets[n]); return null;
+        }
+        public void NameCat(PetForm p) { p.OpenChat(); p.Chat.CatRow(delegate(StatusPanel s) { s.Name1(); }); }
+
+        /// <summary>A new cat with the AI settings of this one.</summary>
+        public void Duplicate(PetForm src)
+        {
+            List<Life> known = Lives.Known(); if (known.Count >= MaxCats) { src.OpenChat(); src.Chat.Info(L.T("There can be ", "Kucingnya maksimal ") + MaxCats + L.T(" cats at most, and you already know them all.", ", dan lo udah kenal semuanya.")); return; }
+            CatCfg c = src.Cfg.Copy(); c.Id = ""; c.Pin = c.Stay = false; // its own memory, see Life.BornFrom
+            Palette pick = null;
+            foreach (Palette p in Palette.All) if (!known.Exists(delegate(Life q) { return q.Cat.Color == p.Id; })) { pick = p; break; }
+            if (pick == null) pick = Palette.All[Rnd.Next(Palette.All.Length)];
+            c.Color = pick.Id; c.Name = UniqueName(pick.Name);
+            Rectangle wa = Screen.FromControl(src).WorkingArea;
+            int x = src.FeetX + S(120); if (x > wa.Right - S(60)) x = src.FeetX - S(120);
+            Spawn(c, x, src.FeetY - S(60)).Life.BornFrom(src.Life); Cfg.Cats.Add(c); Cfg.Save();
+            Wake();
+        }
+
+        string UniqueName(string b)
+        {
+            string n = b; int i = 2;
+            while (Pets.Exists(delegate(PetForm q) { return q.Cfg.Name == n; })) n = b + " " + i++;
+            return n;
+        }
+
+        public void Remove(PetForm p)
+        {
+            if (Pets.Count <= 1) { Quit(); return; }
+            Pets.Remove(p); Cfg.Cats.Remove(p.Cfg); Cfg.Save(); p.Life.Gone = true; p.Life.Note("Pamit pergi"); p.Vanish(); if (Ball != null && Ball.For == p) StowBall();
+        }
+
+        public void AskRemove(PetForm p)
+        {
+            if (Pets.Count <= 1) { p.OpenChat(); p.Chat.Info("\n" + p.Cfg.Name + L.T(" is the last cat, so it can't be removed. Hide it? /cats. Close Meong? /quit.", " kucing terakhir, jadi nggak bisa dihapus. Mau ngumpetin? /kucing. Mau nutup Meong? /keluar.")); return; }
+            if (p.Confirm(L.T("Remove ", "Hapus ") + p.Cfg.Name + "?" + (p.S.Busy ? L.T(" It's still working, and that work will stop.", " Dia masih kerja, kerjaannya bakal berhenti.") : "") + L.T("\n\nIts memories and chats are kept. Want it back? Right-click another cat > Add a cat.", "\n\nIngatan dan obrolannya tetap kesimpen. Mau dia balik? Klik kanan kucing lain > Tambah kucing."))) Remove(p);
+        }
+
+        static string TrayText { get { return L.T("Meong - your assistant cat", "Meong - kucing asisten"); } }
+        /// <summary>Changes the language of Meong while it runs, also in chats that are open.</summary>
+        public void SetLang(bool en) { if (L.En == en) return; L.En = en; Cfg.Save(); tray.Text = TrayText; foreach (PetForm p in Pets) p.Words(); }
+
+        public void AskQuit() { if (CanStop(L.T("close", "tutup"))) Quit(); }
+        /// <summary>Closes Meong with all cats and opens it again, for example to get a new version.</summary>
+        public void AskRestart() { if (!CanStop("restart")) return; Again = true; Quit(); }
+        bool CanStop(string what)
+        {
+            PetForm b = Pets.Find(delegate(PetForm p) { return p.S.Busy; });
+            return b == null || b.Confirm(b.Cfg.Name + L.T(" is still working. Stop it and ", " masih kerja. Hentikan dan ") + what + " Meong?");
+        }
+
+        public void Quit()
+        {
+            timer.Stop(); Native.UnhookWinEvent(hook); tray.Visible = false; tray.Dispose();
+            StowBall(); StowWand();
+            foreach (PetForm p in Pets.ToArray()) p.Vanish();
+            Pets.Clear(); Cfg.Save(); ExitThread();
+        }
+
+        public void Notify(PetForm p, string s) { told = p; tray.ShowBalloonTip(5000, "Meong", s, ToolTipIcon.None); }
+
+        public void HideCats(bool hide)
+        {
+            if (Cfg.HideCats == hide) return;
+            Cfg.HideCats = hide; Cfg.Save(); foreach (PetForm p in Pets) p.ApplyHide(); if (hide) { StowBall(); StowWand(); }
+            if (hide) Notify(Pets[0], L.T("The cats are hidden. Double-click the Meong icon in the tray to bring them back, or right-click it to open a chat.", "Kucingnya ngumpet. Dobel klik ikon Meong di tray buat munculin lagi, klik kanan buat buka chat."));
+            Wake();
+        }
+
+        public void CallCats()
+        {
+            HideCats(false);
+            Rectangle wa = Screen.FromPoint(Cursor.Position).WorkingArea;
+            int i = 0; foreach (PetForm p in Pets) p.DropAt(wa.Left + wa.Width / 2 + (i++ - Pets.Count / 2) * S(120), wa.Top + wa.Height / 2);
+            Wake();
+        }
+
+        // ---------------------------------------------------------------- care
+        public void FlipStay(PetForm p) { p.Cfg.Stay = !p.Cfg.Stay; Cfg.Save(); p.Life.Save(); p.Planted(); Wake(); }
+        /// <summary>Sends two cats to play with each other; null when it worked.</summary>
+        public string PlayTogether(PetForm a, PetForm b) { HideCats(false); return a.PlayWith(b); }
+        public void ThrowBall(PetForm p)
+        {
+            HideCats(false); StowWand(); p.HideChat(); Playtime();
+            if (Ball == null) Ball = new Ball(this, p); else Ball.Toss(p);
+            Wake();
+        }
+        public void StowBall() { Ball b = Ball; Ball = null; if (b != null) Ui.Post(delegate { b.Dispose(); }, null); }
+        public void TakeWand(PetForm p)
+        {
+            HideCats(false); StowBall(); p.HideChat(); Playtime();
+            if (Wand == null) Wand = new Wand(this, p); else Wand.Beside(p);
+            Wake();
+        }
+        public void StowWand() { Wand w = Wand; Wand = null; if (w != null) Ui.Post(delegate { w.Dispose(); }, null); }
+        /// <summary>A toy is in play: every cat that is not working may join, so their chats are put away.</summary>
+        public void Playtime() { foreach (PetForm q in Pets) if (!q.S.Busy) q.HideChat(); Wake(); }
+        public void ShowCard(PetForm p) { p.OpenChat(); p.Chat.Later(2, StatusPanel.PCard); }
+        /// <summary>Brings a removed cat back with everything it remembers; null when it worked.</summary>
+        public string Recall(Life l)
+        {
+            if (Pets.Count >= MaxCats) return Full;
+            if (!l.Gone) return null;
+            CatCfg c = l.Cat; if (Pets.Exists(delegate(PetForm q) { return q.Cfg.Name == c.Name; })) c.Name = UniqueName(c.Name);
+            Rectangle wa = Screen.FromPoint(Cursor.Position).WorkingArea; l.Sync(); l.Seen = Life.Clock();
+            Spawn(c, wa.Left + wa.Width / 2, wa.Top + wa.Height / 2); l.Note("Balik lagi"); l.Save(); Cfg.Cats.Add(c); Cfg.Save(); Wake(); return null;
+        }
+        public string Rename(PetForm p, string n)
+        {
+            n = Session.Safe(n ?? "").Trim(); if (n.Length == 0 || n.Length > 24) return L.T("A name needs 1 to 24 characters.", "Namanya 1 sampai 24 huruf ya.");
+            if (Pets.Exists(delegate(PetForm q) { return q != p && string.Equals(q.Cfg.Name, n, StringComparison.OrdinalIgnoreCase); })) return L.T("There's already a cat named ", "Udah ada kucing yang namanya ") + n + ".";
+            if (n == p.Cfg.Name) return null;
+            p.Life.Note("Ganti nama dari " + p.Cfg.Name + " jadi " + n); p.Cfg.Name = n; Cfg.Save(); p.Life.Save(); p.Refreshed(); return null;
+        }
+        public static void Ask(string s) { MessageBox.Show(s, "Meong", MessageBoxButtons.OK, MessageBoxIcon.None); }
+
+        /// <summary>Applies changed appearance settings to every chat.</summary>
+        public void Relook() { foreach (PetForm p in Pets) p.Relook(); }
+
+        public void Wake() { if (timer.Interval > 15) timer.Interval = 15; }
+
+        void OnWinEvent(IntPtr hk, uint ev, IntPtr h, int obj, int child, uint th, uint time)
+        {
+            if (ev == 0xA) MovingWindow = h;
+            else if (ev == 0xB) MovingWindow = IntPtr.Zero;
+            else if (ev != 3 && ev != 0x16) return;
+            bool away = ev == 3 && h != IntPtr.Zero && !Desk.IsOwn(h);
+            lastFs = 0; foreach (PetForm p in Pets) { p.Recheck(); if (away) p.HideChat(); }
+            Wake();
+        }
+
+        void Tick()
+        {
+            long now = Now; int next = 1000;
+            bool fs = lastFs == 0 || now - lastFs > 2000; if (fs) lastFs = now;
+            bool top = now - lastTop > 5000; if (top) lastTop = now;
+            List<PetForm> pinned = top ? Pets.FindAll(delegate(PetForm q) { return q.PinnedOpen; }) : null;
+            if (top && pinned.Count > 0 && Desk.IsOwn(Native.GetForegroundWindow())) top = false; // one of our menus or dialogs may be open on top
+            for (int i = Pets.Count - 1; i >= 0; i--)
+            {
+                PetForm p = Pets[i];
+                if (fs) p.SetHidden(Cfg.HideFullscreen && Desk.FullscreenOn(Screen.FromPoint(new Point(p.FeetX, p.FeetY - 5))));
+                next = Math.Min(next, p.Step(now, top));
+            }
+            if (Ball != null)
+            {
+                if (Ball.Tired || (fs && Cfg.HideFullscreen && Desk.FullscreenOn(Screen.FromPoint(new Point((int)Ball.X, (int)Ball.Y - 5))))) StowBall(); else next = Math.Min(next, Ball.Step(now));
+                if (top && Ball != null) Ball.Raise();
+            }
+            if (Wand != null)
+            {
+                if (Wand.Tired || (fs && !Wand.Held && Cfg.HideFullscreen && Desk.FullscreenOn(Screen.FromPoint(new Point((int)Wand.TipX, (int)Wand.TipY - 5))))) StowWand(); else next = Math.Min(next, Wand.Step(now));
+                if (top && Wand != null) Wand.Raise();
+            }
+            if (top) foreach (PetForm q in pinned) q.Chat.Raise(); // last, so no cat walks over the text
+            if (now - lastKeep > 300000) { lastKeep = now; foreach (PetForm p in Pets) { p.Life.Sync(); p.Life.Save(); } }
+            next = Math.Max(15, next);
+            if (timer.Interval != next) timer.Interval = next;
+        }
+
+        public static void Log(Exception e)
+        {
+            try { Directory.CreateDirectory(Config.Dir); File.AppendAllText(Path.Combine(Config.Dir, "error.log"), DateTime.Now.ToString("s") + " " + e + "\r\n"); } catch (Exception) { }
+        }
+
+        // ---------------------------------------------------------------- menus
+        static void Clear(ToolStripItemCollection c) { for (int i = c.Count - 1; i >= 0; i--) { ToolStripItem t = c[i]; c.RemoveAt(i); t.Dispose(); } }
+        public static ToolStripMenuItem Item(ToolStripItemCollection c, string text, bool check, Action a)
+        {
+            ToolStripMenuItem m = new ToolStripMenuItem(text.Replace("&", "&&")); m.Checked = check;
+            if (a != null) m.Click += delegate { try { a(); } catch (Exception e) { MessageBox.Show(e.Message, "Meong", MessageBoxButtons.OK, MessageBoxIcon.Warning); } };
+            c.Add(m); return m;
+        }
+
+        void TrayItems(ToolStripItemCollection c)
+        {
+            foreach (PetForm q0 in Pets) { PetForm q = q0; Item(c, "Chat: " + q.Cfg.Name, false, q.OpenChat); }
+            c.Add("-");
+            Item(c, L.T("Call all cats here", "Panggil semua kucing ke sini"), false, CallCats);
+            if (Pets.Count > 0) Care.Adds(c, this, Pets[0]);
+            c.Add("-");
+            if (Pets.Count > 0) Item(c, L.T("Settings…", "Pengaturan…"), false, delegate { OpenSettings(Pets[0]); });
+            Item(c, L.T("Close Meong (all cats)", "Tutup Meong (semua kucing)"), false, AskQuit);
+        }
+        public void OpenSettings(PetForm p) { p.OpenChat(); p.Chat.Later(2, null); }
+
+        public static string[] Sizes { get { return new string[] { L.T("Small", "Kecil"), L.T("Medium", "Sedang"), L.T("Large", "Besar") }; } } // for scale 2, 3 and 4
+        public void SetScale(int s) { Cfg.Scale = s; Cfg.Save(); foreach (PetForm p in Pets) p.Rescale(); Wake(); }
+        public void FlipFullscreen() { Cfg.HideFullscreen = !Cfg.HideFullscreen; Cfg.Save(); lastFs = 0; Wake(); }
+
+        public static bool AutoStart
+        {
+            get { using (RegistryKey k = Registry.CurrentUser.OpenSubKey(RunKey)) return k != null && k.GetValue("Meong") != null; }
+            set { using (RegistryKey k = Registry.CurrentUser.CreateSubKey(RunKey)) { if (value) k.SetValue("Meong", "\"" + Application.ExecutablePath + "\""); else k.DeleteValue("Meong", false); } }
+        }
+
+        /// <summary>The right-click menu: only what is needed every day. Everything that is set once lives in the settings panel.</summary>
+        public void ShowMenu(PetForm p, Point at)
+        {
+            ContextMenuStrip m = new ContextMenuStrip(); CatItems(m.Items, p); m.Items[0].Font = new Font(m.Font, FontStyle.Bold); MenuLook.On(m, Cfg);
+            m.Closed += delegate { Ui.Post(delegate { m.Dispose(); }, null); };
+            Native.SetForegroundWindow(p.Off && p.Chat.Visible ? p.Chat.Handle : p.Handle); // so the menu closes when clicking elsewhere
+            m.Show(at);
+        }
+        void CatItems(ToolStripItemCollection c, PetForm p)
+        {
+            Item(c, L.T("Open chat", "Buka chat"), false, p.OpenChat);
+            Item(c, L.T("New chat", "Obrolan baru"), false, p.NewChat);
+            Item(c, L.T("Chat history…", "Riwayat obrolan…"), false, delegate { p.OpenChat(); p.Chat.History(); });
+            Item(c, L.T("Pin chat (stays on top of other apps)", "Pin chat (tetap kelihatan di atas app lain)"), p.Cfg.Pin, delegate { p.Chat.SetPin(!p.Cfg.Pin); });
+            c.Add("-");
+            Care.Menu(c, this, p); Care.Adds(c, this, p);
+            c.Add("-");
+            Item(c, L.T("Settings…", "Pengaturan…"), false, delegate { OpenSettings(p); });
+            Item(c, L.T("Close Meong (all cats)", "Tutup Meong (semua kucing)"), false, AskQuit);
+        }
+
+        // ---------------------------------------------------------------- choices of the settings panel
+        public List<Choice> Ais(CatCfg k)
+        {
+            List<Choice> l = new List<Choice>(); List<string> ids = new List<string>(new string[] { "claude", "codex", "opencode" });
+            foreach (CustomCli x in Cfg.Custom) ids.Add("custom:" + x.Name);
+            foreach (string a in ids) { bool there = Cli.Find(a) != null; Choice o = new Choice(a, Cli.Label(a), there ? "" : L.T("Not on this PC yet", "Belum ada di PC ini"), k.Ai == a); o.Off = !there; l.Add(o); }
+            return l;
+        }
+        public void SetAi(PetForm p, string a) { if (p.Cfg.Ai == a || !p.CanLeave()) return; p.Cfg.Ai = a; p.Cfg.Model = ""; Cfg.Save(); p.Fresh(); }
+        public static List<Choice> Colors(CatCfg k) { List<Choice> l = new List<Choice>(); foreach (Palette q in Palette.All) { Choice o = new Choice(q.Id, q.Name, "", k.Color == q.Id); o.Dot = q.C[2]; l.Add(o); } return l; }
+        /// <summary>A cat that still has the name of its old color gets the name of the new one.</summary>
+        public void SetColor(PetForm p, string id)
+        {
+            CatCfg k = p.Cfg; if (k.Color == id) return;
+            if (Palette.Get(k.Color).Named(k.Name)) k.Name = UniqueName(Palette.Get(id).Name);
+            k.Color = id; Cfg.Save(); p.Life.Save(); p.Refreshed();
+        }
+
+        public void PickFolder(PetForm p)
+        {
+            using (FolderBrowserDialog d = new FolderBrowserDialog())
+            {
+                d.Description = L.T("Working folder for ", "Folder kerja buat ") + p.Cfg.Name; d.SelectedPath = p.Cfg.Folder; bool ok = false; p.Chat.Hold(delegate { ok = d.ShowDialog() == DialogResult.OK; });
+                if (!ok || d.SelectedPath == p.Cfg.Folder) return;
+                string warn = L.T("The AI will be able to read this folder, and CLI settings inside it (such as hooks in .claude) may run too.\n\n", "AI bakal bisa baca isi folder ini, dan setelan CLI di dalamnya (misalnya hook di .claude) bisa ikut jalan.\n\n") + d.SelectedPath + L.T("\n\nOnly choose it if you trust what's in it. Use this folder?", "\n\nPilih cuma kalau lo percaya isinya. Pakai folder ini?");
+                if (!p.Confirm(warn)) return;
+                if (!p.CanLeave()) return;
+                p.Cfg.Folder = d.SelectedPath; Cfg.Save(); p.Fresh();
+            }
+        }
+    }
+}

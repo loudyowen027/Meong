@@ -1,0 +1,64 @@
+# Meong - kucing asisten buat CLI AI
+
+[English](README.md)
+
+## Pasang
+
+1. Download **[Meong-Setup.exe](https://github.com/loudyowen027/Meong/releases/latest/download/Meong-Setup.exe)**, terus buka.
+2. Klik **Install**. Kucingnya langsung muncul di desktop.
+
+Kalau muncul "Windows protected your PC": klik **More info**, lalu **Run anyway**. Itu karena aplikasinya belum ditandatangani digital. Antivirus juga bisa nanya atau nge-scan dulu.
+
+Butuh Windows 10/11 64-bit dan minimal satu CLI AI yang udah terpasang dan login: Claude Code, Codex, atau opencode.
+
+- Update: tutup Meong, jalanin installer yang baru. Setelan, obrolan, dan ingatan kucing tetap ada.
+- Copot: Settings Windows > Apps. Data tetap ada kecuali lo centang buat dihapus.
+- Tanpa pasang: download [Meong.exe](https://github.com/loudyowen027/Meong/releases/latest/download/Meong.exe), taruh di folder mana aja, buka.
+
+## Pemakaian
+
+Versi terpasang kelihatan di Pengaturan, di baris Aplikasi Meong. Nomornya diatur di `src\Version.cs`.
+
+Build sendiri (hasilnya di `app`): `powershell -ExecutionPolicy Bypass -File build.ps1` (pakai compiler bawaan Windows).
+
+- Klik kucing: buka/tutup chat. Klik di luar atau Esc: tutup (kerjaan tetap lanjut).
+- Pin chat: tombol pin di atas chat, `/pin`, atau klik kanan kucing. Chat tetap kelihatan walau lo buka app lain atau fullscreen, dan bisa digeser dari bagian atasnya. Klik pin lagi: lepas.
+- Kursor jadi tangan kebuka kalau udah nyentuh kucing, dan mengepal pas ditahan atau ditarik.
+- Tarik: pindahin, lepas di atas window atau taskbar. Klik kanan: menu singkat (chat, rawat kucing, pengaturan).
+- Rawat kucing (klik kanan atau `/`): `/makan`, `/bola`, `/bulu`, `/bareng`, `/diam`, `/kartu` (lapar, senang, sayang, kenangan; kebuka di dalam chat), `/ingat`, `/lupa`, `/nama`. Gosok pakai mouse: ngelus. Tiap kucing punya ingatan sendiri di `%LOCALAPPDATA%\Meong\kucing`; yang diingat ikut dikasih tahu ke AI-nya. Kucing yang dihapus bisa dipanggil balik.
+- Main bareng: kucing yang selevel (lantai atau atas window yang sama) suka nyamperin satu sama lain buat sapaan, jilat-jilatan, berantem main-main, kejar-kejaran, atau tidur bareng. Bisa disuruh juga: klik kanan > "Main", atau `/bareng`.
+- Mainan (klik kanan > "Main"): bola dan bulu kucing. Semua kucing di monitor yang sama ikut main, kecuali yang lagi kerja. Bulu kucing: ambil pakai mouse terus seret, kucingnya ngejar dan loncat; kalau didiemin 5 detik mereka bosen, dan 3 menit nggak dipegang mainannya kesimpen sendiri. Kodenya: `src\Wand.cs`.
+- Diam di tempat: klik kanan > "Diam di tempat", per kucing. Dia nggak jalan sendiri, tapi masih bisa disamperin, dan masih ngejar bola yang lo lempar khusus buat dia.
+- Kucingnya maksimal 5 dan itu-itu aja, termasuk yang lagi pergi. "Tambah kucing" manggil balik yang udah dikenal; kucing baru cuma ada kalau belum genap 5, dan langsung ditanya namanya. Ganti nama: klik kanan > "Ganti nama".
+- Kirim gambar ke AI: Ctrl+V (screenshot atau gambar yang disalin), tarik file ke kucing atau ke chat, atau `/gambar`. Maksimal 6 tiap pesan, gambar kecilnya muncul di atas kolom ketik dan bisa dibuang lewat tanda silang. Gambar dikecilin ke 2000 piksel dan data tersembunyi di foto nggak ikut. Bisa di Claude (juga mode "Chat aja"), Codex, dan opencode (kalau modelnya bisa lihat gambar); CLI tambahan cuma teks. File selain gambar: alamatnya ditulis di pesan. Riwayat cuma nyimpen nama gambarnya. Kodenya: `src\Pics.cs`.
+- Tombol di atas chat: tambah kucing, hapus kucing ini, riwayat obrolan, obrolan baru, pengaturan.
+- Obrolan kesimpen otomatis (200 terakhir) di `%LOCALAPPDATA%\Meong\chats`. Buka lagi: tombol riwayat atau `/history`.
+- Pengaturan kebuka di dalam chat, bukan jendela sendiri: tombol gerigi di atas chat, klik kanan kucing > "Pengaturan…", atau `/pengaturan`. Kebagi jadi AI & izin, Kucing (nama, warna, ukuran), Kartu kucing, Tampilan chat, Aplikasi Meong, dan Lanjutan (setelan Claude Code). Restart Meong (semua kucing) ada di Aplikasi Meong. Esc: balik satu langkah.
+- Status kayak di CLI: `/status` (akun, model, server MCP), `/token` (sisa limit, isi konteks, total token obrolan). Ngeceknya nggak makan kuota. Token dan limit cuma kebaca buat Claude.
+- Hemat token (cuma Claude, bawaan nyala): `/hemat` atau tombol di `/token`. Modelnya tetap sama. Yang dikurangi: deskripsi skill panjang, dua tool yang nggak kepakai di Meong, baca file yang nggak perlu, dan obrolan diringkas sebelum lewat 200 ribu token. Kedalaman mikir "Otomatis" jadi sedang; pilihan lo sendiri tetap menang. Berlaku mulai obrolan baru, dan obrolan yang udah jalan nggak berubah. Kodenya: `Saver` di `src\Session.cs`.
+- Tampilan chat: `/tampilan` atau Pengaturan > Tampilan chat. Bisa atur transparansi, warna background (ada pilihan bikin warna sendiri), atau pakai gambar; contohnya langsung kelihatan. Berlaku buat semua kucing; gambarnya disalin ke `%LOCALAPPDATA%\Meong`.
+- Gelembung: titik = kerja, `!` = minta izin, centang = selesai, silang = gagal.
+- Jalanin Meong.exe lagi atau dobel klik ikon tray: panggil semua kucing ke layar kursor.
+
+## Bahasa
+Meong default-nya bahasa Inggris. Ganti ke Indonesia: Settings > Meong app > "Language / Bahasa", atau `/language id`. Langsung berubah tanpa restart. Perintah `/` jalan dalam dua bahasa: `/feed` = `/makan`, `/ball` = `/bola`, `/feather` = `/bulu`, `/together` = `/bareng`, `/stay` = `/diam`, `/card` = `/kartu`, `/remember` = `/ingat`, `/forget` = `/lupa`, `/name` = `/nama`, `/saver` = `/hemat`, `/image` = `/gambar`, `/look` = `/tampilan`, `/cats` = `/kucing`, `/remove` = `/hapus`, `/quit` = `/keluar`. Bahasa jawaban AI diatur sendiri di AI & permissions > Answer language. Di kode, tiap teks ditulis `L.T("English", "Indonesia")`.
+
+## Tes
+`bash tests/jalan.sh` build semua tes jadi satu exe di `uji`, lalu jalanin satu per satu. Jangan jalanin barengan, dan pastiin folder `uji` ada di exception Avast: scan exe baru pernah bikin PC freeze.
+
+## Izin
+| | Claude | ChatGPT (Codex) | opencode |
+|---|---|---|---|
+| Chat aja | tanpa tool | - | tanpa file/command |
+| Tanya dulu / Baca aja | nanya sebelum ubah file/command | sandbox read-only | cuma baca |
+| Auto edit | edit di folder kerja otomatis, command nanya | sandbox workspace-write, tanpa nanya | nggak ada |
+| Izinkan semua | nggak nanya sama sekali, cuma buat obrolan itu | nggak ada | nggak ada |
+
+"Izinkan semua" nggak pernah disimpan: obrolan baru atau Meong dibuka ulang = nanya lagi. Matiin: `/permissions`.
+
+Aturan "allow" yang udah lo simpan di setelan Claude Code tetap berlaku.
+
+## Tambah CLI lain
+Tutup Meong, lalu isi `customCli` di `%LOCALAPPDATA%\Meong\config.json`. Prompt dikirim lewat stdin, tiap pesan berdiri sendiri, dan Meong tidak bisa membatasi izinnya:
+
+    "customCli":[{"name":"Gemini","exe":"gemini","args":[]}]
