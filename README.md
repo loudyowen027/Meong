@@ -4,6 +4,8 @@ Pixel cats that live on your Windows desktop and chat with the AI CLI you alread
 
 [Bahasa Indonesia](README.id.md) (more detailed)
 
+[![Download for Windows](https://img.shields.io/badge/%E2%AC%87_Download_for_Windows-2ea44f?style=for-the-badge)](https://github.com/loudyowen027/Meong/releases/latest/download/Meong-Setup.exe)
+
 ## Install
 
 1. Download **[Meong-Setup.exe](https://github.com/loudyowen027/Meong/releases/latest/download/Meong-Setup.exe)** and open it.

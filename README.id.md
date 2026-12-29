@@ -2,6 +2,8 @@
 
 [English](README.md)
 
+[![Download buat Windows](https://img.shields.io/badge/%E2%AC%87_Download_buat_Windows-2ea44f?style=for-the-badge)](https://github.com/loudyowen027/Meong/releases/latest/download/Meong-Setup.exe)
+
 ## Pasang
 
 1. Download **[Meong-Setup.exe](https://github.com/loudyowen027/Meong/releases/latest/download/Meong-Setup.exe)**, terus buka.
