@@ -87,7 +87,8 @@ namespace Meong
         public readonly List<Pic> Pics = new List<Pic>(); public Theme Look; readonly ToolTip tips = new ToolTip(); int over = -1;
         public Shots() { DoubleBuffered = true; Height = App.S(Pic.Side + 14); Visible = false; }
 
-        public Rectangle Box(int i) { return new Rectangle(App.S(10) + i * App.S(Pic.Side + 8), App.S(10), App.S(Pic.Side), App.S(Pic.Side)); }
+        public int Inset; // left edge of the column the messages are in
+        public Rectangle Box(int i) { return new Rectangle(Inset + App.S(10) + i * App.S(Pic.Side + 8), App.S(10), App.S(Pic.Side), App.S(Pic.Side)); }
         public Rectangle Cross(int i) { Rectangle b = Box(i); int s = App.S(18); return new Rectangle(b.Right - s + App.S(4), b.Top - App.S(5), s, s); }
         public void Add(Pic p) { Pics.Add(p); Changed(); }
         /// <summary>Hands the images over to a message and empties the row.</summary>

@@ -112,12 +112,12 @@ namespace Meong
         public StatusPanel(App a, PetForm p, ChatForm c, int open)
         {
             app = a; pet = p; chat = c;
-            Font = new Font("Segoe UI", 9.5f); bold = new Font(Font, FontStyle.Bold); Bounds = new Rectangle(1, 1, c.ClientSize.Width - 2, c.ClientSize.Height - 2);
+            Font = new Font("Segoe UI", 9.5f); bold = new Font(Font, FontStyle.Bold); Bounds = c.Inner; Anchor = AnchorStyles.Left | AnchorStyles.Top | AnchorStyles.Right | AnchorStyles.Bottom; Inset();
 
             head.Dock = DockStyle.Top; head.Height = S(44); chat.Movable(head);
             for (int i = 0; i < 3; i++) { int n = i; tabs[i] = Btn("", S(8 + i * 82), S(i == 2 ? 104 : 78), delegate { Tab(n); }); head.Controls.Add(tabs[i]); }
             again = Btn("↻", S(322), S(30), delegate { note = null; Reload(); }); x = Btn("✕", S(358), S(30), Close);
-            head.Controls.Add(again); head.Controls.Add(x);
+            head.Controls.Add(again); head.Controls.Add(x); head.Resize += delegate { x.Left = head.Width - S(40); again.Left = head.Width - S(76); };
 
             foot.Dock = DockStyle.Bottom; foot.Height = S(40); foot.Font = small; foot.UseMnemonic = false; foot.AutoEllipsis = true;
             foot.TextAlign = ContentAlignment.MiddleLeft; foot.Padding = new Padding(S(10), 0, S(10), 0);
@@ -138,6 +138,15 @@ namespace Meong
         {
             tabs[0].Text = "Status"; tabs[1].Text = L.T("Tokens", "Token"); tabs[2].Text = AccessibleName = L.T("Settings", "Pengaturan");
             again.AccessibleName = L.T("Refresh", "Segarkan"); x.AccessibleName = L.T("Back to the chat", "Balik ke chat"); list.AccessibleName = L.T("Contents of the settings", "Isi pengaturan"); Tab(tab);
+        }
+
+        /// <summary>On a wide chat the settings stay a readable column in the middle.</summary>
+        void Inset() { int m = Math.Max(0, (Width - S(760)) / 2); if (Padding.Left != m) Padding = new Padding(m, 0, m, 0); }
+        int wide;
+        protected override void OnLayout(LayoutEventArgs e)
+        {
+            Inset(); base.OnLayout(e); if (wide == list.Width) return;
+            wide = list.Width; if (lines.Count > 0 && !Closed && !edit.Visible) Fill(); // the height of a text depends on the width
         }
 
         void Bars() { Native.SetWindowTheme(list.Handle, th.Dark ? "DarkMode_Explorer" : null, null); }

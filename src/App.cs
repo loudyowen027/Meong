@@ -76,6 +76,38 @@ namespace Meong
             tray.BalloonTipClicked += delegate { if (told != null && Pets.Contains(told)) told.OpenChat(); };
         }
 
+        // ---------------------------------------------------------------- one chat fills the screen, the cats sit in a strip beside it
+        public PetForm Max; Side side; long switched = -1000;
+        /// <summary>What is left for the chat. Without cats on screen there is no strip either.</summary>
+        public Rectangle Room { get { return side.Visible ? side.Room : side.Area; } }
+        public void Maximize(PetForm p)
+        {
+            if (Max == p) { p.OpenChat(); return; }
+            PetForm was = Max; Max = p;
+            if (was == null)
+            {
+                StowBall(); StowWand(); side = new Side(this, p.Chat.Area.WorkingArea);
+                if (!Cfg.HideCats) { side.Show(); side.Lay(); foreach (PetForm q in Pets) Native.SetWindowPos(q.Handle, new IntPtr(-1), 0, 0, 0, 0, 0x13); }
+            }
+            p.OpenChat(); if (was != null) { was.Chat.Shrink(); switched = Now; } Wake();
+        }
+        /// <summary>Everything back to normal: the chat to its own size and place, the cats to where they were.</summary>
+        public void Restore()
+        {
+            if (Max == null) return;
+            PetForm p = Max; Side s = side; Max = null; side = null; s.Hide(); Ui.Post(delegate { s.Dispose(); }, null); // not now: one of its cards may be what was clicked
+            int i = 0; foreach (PetForm q in Pets) q.Undock(90 * i++);
+            p.Chat.Resized(); Wake();
+        }
+        void Relay() { if (Max == null) return; if (side.Visible) side.Lay(); Max.Chat.Place(); }
+        /// <summary>Another app came to the front. On the same screen the big chat makes room for it, on another screen both can be used.</summary>
+        void Yield(IntPtr h)
+        {
+            if (Now - switched < 500 && Native.GetForegroundWindow() != h) return; // it only had the focus for a moment while another cat's chat took over
+            Native.RECT r; if (Max.Chat.Asking || Native.GetWindowRect(h, out r) && !r.ToRect().IsEmpty && Screen.FromRectangle(r.ToRect()).WorkingArea != side.Area) return;
+            if (Max.Cfg.Pin) Restore(); else Max.Chat.Hide();
+        }
+
         static Icon CatIcon()
         {
             Palette p = Palette.Get("oren");
@@ -90,7 +122,7 @@ namespace Meong
 
         public PetForm Spawn(CatCfg c, int x, int feetY)
         {
-            PetForm p = new PetForm(this, c, x, feetY); Pets.Add(p); p.Appear(); return p;
+            PetForm p = new PetForm(this, c, x, feetY); Pets.Add(p); p.Appear(); Relay(); return p;
         }
 
         // ---------------------------------------------------------------- the family: at most five cats, always the same ones
@@ -134,7 +166,7 @@ namespace Meong
         public void Remove(PetForm p)
         {
             if (Pets.Count <= 1) { Quit(); return; }
-            Pets.Remove(p); Cfg.Cats.Remove(p.Cfg); Cfg.Save(); p.Life.Gone = true; p.Life.Note("Pamit pergi"); p.Vanish(); if (Ball != null && Ball.For == p) StowBall();
+            Pets.Remove(p); Cfg.Cats.Remove(p.Cfg); Cfg.Save(); p.Life.Gone = true; p.Life.Note("Pamit pergi"); p.Vanish(); Relay(); if (Ball != null && Ball.For == p) StowBall();
         }
 
         public void AskRemove(PetForm p)
@@ -158,7 +190,7 @@ namespace Meong
 
         public void Quit()
         {
-            timer.Stop(); Native.UnhookWinEvent(hook); tray.Visible = false; tray.Dispose();
+            timer.Stop(); Restore(); Native.UnhookWinEvent(hook); tray.Visible = false; tray.Dispose();
             StowBall(); StowWand();
             foreach (PetForm p in Pets.ToArray()) p.Vanish();
             Pets.Clear(); Cfg.Save(); ExitThread();
@@ -169,6 +201,7 @@ namespace Meong
         public void HideCats(bool hide)
         {
             if (Cfg.HideCats == hide) return;
+            Restore();
             Cfg.HideCats = hide; Cfg.Save(); foreach (PetForm p in Pets) p.ApplyHide(); if (hide) { StowBall(); StowWand(); }
             if (hide) Notify(Pets[0], L.T("The cats are hidden. Double-click the Meong icon in the tray to bring them back, or right-click it to open a chat.", "Kucingnya ngumpet. Dobel klik ikon Meong di tray buat munculin lagi, klik kanan buat buka chat."));
             Wake();
@@ -176,7 +209,7 @@ namespace Meong
 
         public void CallCats()
         {
-            HideCats(false);
+            HideCats(false); Restore();
             Rectangle wa = Screen.FromPoint(Cursor.Position).WorkingArea;
             int i = 0; foreach (PetForm p in Pets) p.DropAt(wa.Left + wa.Width / 2 + (i++ - Pets.Count / 2) * S(120), wa.Top + wa.Height / 2);
             Wake();
@@ -185,17 +218,17 @@ namespace Meong
         // ---------------------------------------------------------------- care
         public void FlipStay(PetForm p) { p.Cfg.Stay = !p.Cfg.Stay; Cfg.Save(); p.Life.Save(); p.Planted(); Wake(); }
         /// <summary>Sends two cats to play with each other; null when it worked.</summary>
-        public string PlayTogether(PetForm a, PetForm b) { HideCats(false); return a.PlayWith(b); }
+        public string PlayTogether(PetForm a, PetForm b) { HideCats(false); if (!a.S.Busy && !b.S.Busy) Restore(); return a.PlayWith(b); }
         public void ThrowBall(PetForm p)
         {
-            HideCats(false); StowWand(); p.HideChat(); Playtime();
+            HideCats(false); Restore(); StowWand(); p.HideChat(); Playtime();
             if (Ball == null) Ball = new Ball(this, p); else Ball.Toss(p);
             Wake();
         }
         public void StowBall() { Ball b = Ball; Ball = null; if (b != null) Ui.Post(delegate { b.Dispose(); }, null); }
         public void TakeWand(PetForm p)
         {
-            HideCats(false); StowBall(); p.HideChat(); Playtime();
+            HideCats(false); Restore(); StowBall(); p.HideChat(); Playtime();
             if (Wand == null) Wand = new Wand(this, p); else Wand.Beside(p);
             Wake();
         }
@@ -222,7 +255,7 @@ namespace Meong
         public static void Ask(string s) { MessageBox.Show(s, "Meong", MessageBoxButtons.OK, MessageBoxIcon.None); }
 
         /// <summary>Applies changed appearance settings to every chat.</summary>
-        public void Relook() { foreach (PetForm p in Pets) p.Relook(); }
+        public void Relook() { foreach (PetForm p in Pets) p.Relook(); if (side != null) { side.Opacity = Cfg.Opacity / 100.0; side.Invalidate(); } }
 
         public void Wake() { if (timer.Interval > 15) timer.Interval = 15; }
 
@@ -232,7 +265,8 @@ namespace Meong
             else if (ev == 0xB) MovingWindow = IntPtr.Zero;
             else if (ev != 3 && ev != 0x16) return;
             bool away = ev == 3 && h != IntPtr.Zero && !Desk.IsOwn(h);
-            lastFs = 0; foreach (PetForm p in Pets) { p.Recheck(); if (away) p.HideChat(); }
+            lastFs = 0; foreach (PetForm p in Pets) { p.Recheck(); if (away && p != Max) p.HideChat(); }
+            if (away && Max != null) Yield(h);
             Wake();
         }
 
@@ -248,6 +282,11 @@ namespace Meong
                 PetForm p = Pets[i];
                 if (fs) p.SetHidden(Cfg.HideFullscreen && Desk.FullscreenOn(Screen.FromPoint(new Point(p.FeetX, p.FeetY - 5))));
                 next = Math.Min(next, p.Step(now, top));
+            }
+            if (Max != null)
+            {
+                if (fs && Screen.FromRectangle(side.Area).WorkingArea != side.Area) { side.Area = Screen.FromRectangle(side.Area).WorkingArea; Relay(); } // taskbar or resolution changed
+                if (side.Visible) next = Math.Min(next, side.Step());
             }
             if (Ball != null)
             {
@@ -292,7 +331,7 @@ namespace Meong
         public void OpenSettings(PetForm p) { p.OpenChat(); p.Chat.Later(2, null); }
 
         public static string[] Sizes { get { return new string[] { L.T("Small", "Kecil"), L.T("Medium", "Sedang"), L.T("Large", "Besar") }; } } // for scale 2, 3 and 4
-        public void SetScale(int s) { Cfg.Scale = s; Cfg.Save(); foreach (PetForm p in Pets) p.Rescale(); Wake(); }
+        public void SetScale(int s) { Cfg.Scale = s; Cfg.Save(); foreach (PetForm p in Pets) p.Rescale(); Relay(); Wake(); }
         public void FlipFullscreen() { Cfg.HideFullscreen = !Cfg.HideFullscreen; Cfg.Save(); lastFs = 0; Wake(); }
 
         public static bool AutoStart

@@ -10,6 +10,7 @@ namespace Meong
         public string Name = "Oren", Color = "oren", Ai = "claude", Mode = "ask", Folder = Config.DefaultFolder, Model = "", Effort = "";
         public string Id = "";                               // permanent, ties the cat to its memory
         public bool Stay;                                    // does not walk around by itself
+        public int ChatW, ChatH;                             // size of the chat without display scaling, 0 = default
         public bool Pin; public int PinX, PinY;              // chat stays on screen at this spot, also while other apps are used
         public string Soul;                                  // what the AI is told about this cat; set per message, never saved here
         public bool Saver;                                   // token saver, decided when a chat starts; set per message, never saved here
@@ -73,7 +74,7 @@ namespace Meong
 
         public static CatCfg ReadCat(object o)
         {
-                CatCfg k = new CatCfg(); k.Id = Json.S(o, "id") ?? ""; k.Pin = Json.B(o, "pin", false); k.PinX = Int(o, "pinX", -100000, 100000, 0); k.PinY = Int(o, "pinY", -100000, 100000, 0);
+                CatCfg k = new CatCfg(); k.Id = Json.S(o, "id") ?? ""; k.Pin = Json.B(o, "pin", false); k.PinX = Int(o, "pinX", -100000, 100000, 0); k.PinY = Int(o, "pinY", -100000, 100000, 0); k.ChatW = Int(o, "chatW", 0, 10000, 0); k.ChatH = Int(o, "chatH", 0, 10000, 0);
                 k.Name = Json.S(o, "name") ?? k.Name; k.Color = Json.S(o, "color") ?? k.Color; k.Ai = Json.S(o, "ai") ?? k.Ai;
                 k.Folder = Json.S(o, "folder") ?? k.Folder; k.Model = Json.S(o, "model") ?? ""; k.Stay = Json.B(o, "stay", false);
                 string ef = Json.S(o, "effort") ?? ""; k.Effort = Array.IndexOf(Efforts, ef) >= 0 ? ef : "";
@@ -84,7 +85,7 @@ namespace Meong
         public void Save()
         {
             List<object> cats = new List<object>(), cust = new List<object>();
-            foreach (CatCfg k in Cats) cats.Add(Json.Obj("id", k.Id, "name", k.Name, "color", k.Color, "ai", k.Ai, "mode", k.Mode, "folder", k.Folder, "model", k.Model, "effort", k.Effort, "stay", k.Stay, "pin", k.Pin, "pinX", k.PinX, "pinY", k.PinY));
+            foreach (CatCfg k in Cats) cats.Add(Json.Obj("id", k.Id, "name", k.Name, "color", k.Color, "ai", k.Ai, "mode", k.Mode, "folder", k.Folder, "model", k.Model, "effort", k.Effort, "stay", k.Stay, "pin", k.Pin, "pinX", k.PinX, "pinY", k.PinY, "chatW", k.ChatW, "chatH", k.ChatH));
             foreach (CustomCli x in Custom) cust.Add(Json.Obj("name", x.Name, "exe", x.Exe, "args", x.Args));
             string s = Json.Write(Json.Obj("language", L.En ? "en" : "id", "scale", Scale, "hideFullscreen", HideFullscreen, "hideCats", HideCats, "tokenSaver", Saver, "chatOpacity", Opacity, "chatColor", ChatColor, "chatImage", ChatImage, "chatImageClear", ImageClear, "cats", cats, "customCli", cust));
             try

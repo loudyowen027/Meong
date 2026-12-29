@@ -23,6 +23,8 @@ Build sendiri (hasilnya di `app`): `powershell -ExecutionPolicy Bypass -File bui
 
 - Klik kucing: buka/tutup chat. Klik di luar atau Esc: tutup (kerjaan tetap lanjut).
 - Pin chat: tombol pin di atas chat, `/pin`, atau klik kanan kucing. Chat tetap kelihatan walau lo buka app lain atau fullscreen, dan bisa digeser dari bagian atasnya. Klik pin lagi: lepas.
+- Ukuran chat: tarik pinggir atau pojoknya (minimal 400x300). Tiap kucing punya ukuran sendiri dan keinget. Balik ke bawaan: tombol di atas chat atau `/ukuran`.
+- Chat satu layar penuh: tombol kotak di atas chat, F11, atau dobel klik bagian atasnya. Semua kucing loncat ke sisi kiri, lengkap sama statusnya (lagi kerja, nunggu izin, nganggur, tidur). Klik kucing lain di situ: pindah ke chat dia. Balik normal: tombol yang sama, tombol minimize, F11, atau Esc. Buka app lain di layar yang sama juga ngembaliin semuanya. Kodenya: `src\Side.cs`.
 - Kursor jadi tangan kebuka kalau udah nyentuh kucing, dan mengepal pas ditahan atau ditarik.
 - Tarik: pindahin, lepas di atas window atau taskbar. Klik kanan: menu singkat (chat, rawat kucing, pengaturan).
 - Rawat kucing (klik kanan atau `/`): `/makan`, `/bola`, `/bulu`, `/bareng`, `/diam`, `/kartu` (lapar, senang, sayang, kenangan; kebuka di dalam chat), `/ingat`, `/lupa`, `/nama`. Gosok pakai mouse: ngelus. Tiap kucing punya ingatan sendiri di `%LOCALAPPDATA%\Meong\kucing`; yang diingat ikut dikasih tahu ke AI-nya. Kucing yang dihapus bisa dipanggil balik.
@@ -41,7 +43,7 @@ Build sendiri (hasilnya di `app`): `powershell -ExecutionPolicy Bypass -File bui
 - Jalanin Meong.exe lagi atau dobel klik ikon tray: panggil semua kucing ke layar kursor.
 
 ## Bahasa
-Meong default-nya bahasa Inggris. Ganti ke Indonesia: Settings > Meong app > "Language / Bahasa", atau `/language id`. Langsung berubah tanpa restart. Perintah `/` jalan dalam dua bahasa: `/feed` = `/makan`, `/ball` = `/bola`, `/feather` = `/bulu`, `/together` = `/bareng`, `/stay` = `/diam`, `/card` = `/kartu`, `/remember` = `/ingat`, `/forget` = `/lupa`, `/name` = `/nama`, `/saver` = `/hemat`, `/image` = `/gambar`, `/look` = `/tampilan`, `/cats` = `/kucing`, `/remove` = `/hapus`, `/quit` = `/keluar`. Bahasa jawaban AI diatur sendiri di AI & permissions > Answer language. Di kode, tiap teks ditulis `L.T("English", "Indonesia")`.
+Meong default-nya bahasa Inggris. Ganti ke Indonesia: Settings > Meong app > "Language / Bahasa", atau `/language id`. Langsung berubah tanpa restart. Perintah `/` jalan dalam dua bahasa: `/feed` = `/makan`, `/ball` = `/bola`, `/feather` = `/bulu`, `/together` = `/bareng`, `/stay` = `/diam`, `/card` = `/kartu`, `/remember` = `/ingat`, `/forget` = `/lupa`, `/name` = `/nama`, `/saver` = `/hemat`, `/image` = `/gambar`, `/size` = `/ukuran`, `/look` = `/tampilan`, `/cats` = `/kucing`, `/remove` = `/hapus`, `/quit` = `/keluar`. Bahasa jawaban AI diatur sendiri di AI & permissions > Answer language. Di kode, tiap teks ditulis `L.T("English", "Indonesia")`.
 
 ## Tes
 `bash tests/jalan.sh` build semua tes jadi satu exe di `uji`, lalu jalanin satu per satu. Jangan jalanin barengan, dan pastiin folder `uji` ada di exception Avast: scan exe baru pernah bikin PC freeze.

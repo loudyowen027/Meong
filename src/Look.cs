@@ -213,6 +213,9 @@ namespace Meong
         static bool Sign(char c) { return c != '_' && c != '\'' && (char.IsPunctuation(c) || char.IsSymbol(c)); }
     }
 
+    /// <summary>A label that can be double-clicked; the one of Windows then also puts its text on the clipboard.</summary>
+    sealed class Caption : Label { protected override void WndProc(ref Message m) { if (m.Msg == 0x203) { OnDoubleClick(EventArgs.Empty); return; } base.WndProc(ref m); } }
+
     /// <summary>A yes/no question in the colors of the chat, in the middle of it when it is open.</summary>
     sealed class Prompt : Form
     {

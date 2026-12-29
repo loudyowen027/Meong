@@ -29,12 +29,77 @@ namespace Meong
         Point downAt; bool down, moved;
 
         readonly Dictionary<int, IntPtr> frames = new Dictionary<int, IntPtr>(); int shown = -1; Point shownAt;
-        int W { get { return Canvas.W * Cfgs.Scale; } } int H { get { return Canvas.H * Cfgs.Scale; } }
+        int W { get { return Canvas.W * Sc; } } int H { get { return Canvas.H * Sc; } }
         Config Cfgs { get { return app.Cfg; } }
         int Headroom { get { return 34 * Cfgs.Scale; } }
         int Half { get { return 14 * Cfgs.Scale; } }
         public int FeetX { get { return (int)x; } } public int FeetY { get { return (int)y; } }
-        public int CatTop { get { return FeetY - H; } } // includes the thought bubble
+
+        // ---------------------------------------------------------------- in the strip beside a chat that fills the screen
+        bool docked; int dockSc; double homeX, homeY; IntPtr home;   // home: where it goes back to
+        int Sc { get { return docked ? dockSc : Cfgs.Scale; } }
+        /// <summary>Where the cat belongs outside of the strip; a cat in the air counts as landed.</summary>
+        public Point Nest { get { return docked ? new Point((int)homeX, (int)homeY) : st == St.Jump ? new Point((int)goal, platR.Top) : new Point(FeetX, FeetY); } }
+        public int NestTop { get { return Nest.Y - Canvas.H * Cfgs.Scale; } } // includes the thought bubble
+        public bool Docked { get { return docked; } }
+        public bool Waiting { get { return S.Pending.Count > 0; } }
+        public bool Working { get { return S.Busy && !Waiting; } }
+        /// <summary>What the cat is doing, in a word or two.</summary>
+        public string Doing
+        {
+            get
+            {
+                if (Waiting) return L.T("Needs your OK", "Nunggu izin lo"); if (S.Busy) return S.Typing ? L.T("Working", "Lagi kerja") : L.T("Thinking", "Lagi mikir");
+                if (note == Bub.Done) return L.T("Done", "Selesai"); if (note == Bub.Err) return L.T("Failed", "Gagal");
+                return st == St.Eat ? L.T("Eating", "Lagi makan") : st == St.Sleep ? L.T("Idle, asleep", "Nganggur, tidur") : L.T("Idle", "Nganggur");
+            }
+        }
+        static int Floor(int px, int py) { return Screen.FromPoint(new Point(px, py - 5)).WorkingArea.Bottom; }
+
+        /// <summary>Jumps to a place in the strip, or to another one when it already is there.</summary>
+        public void Dock(int sx, int sy, int sc, int delay)
+        {
+            if (gone) return; bool was = docked;
+            if (!docked)
+            {
+                Leave(); down = moved = false; Capture = false; bool air = st == St.Fall || st == St.Drag;
+                home = st == St.Jump ? jumpTo : air ? IntPtr.Zero : plat; homeX = st == St.Jump ? goal : x; homeY = home != IntPtr.Zero ? platR.Top : Floor((int)homeX, (int)y); docked = true;
+            }
+            if (!was || dockSc != sc) { dockSc = sc; DropFrames(); }
+            else if (st == St.Jump ? (int)goal == sx && platR.Top == sy : (int)x == sx && (int)y == sy) return;
+            if (hiddenFs || Off) { plat = IntPtr.Zero; x = sx; y = sy; Go(St.Sit); SetHidden(false); return; }
+            JumpTo(IntPtr.Zero, new Rectangle(sx, sy, 1, 1), sx); stateAt += delay; app.Wake();
+        }
+        /// <summary>Jumps back to where it was, or to the floor there when that window is gone.</summary>
+        public void Undock(int delay)
+        {
+            if (!docked || gone) return;
+            Rectangle r; if (home == IntPtr.Zero || !Desk.TryTop(home, 34 * Cfgs.Scale, out r)) { home = IntPtr.Zero; r = new Rectangle((int)homeX, Floor((int)homeX, (int)homeY), 1, 1); }
+            else homeX = Math.Max(r.Left + 4, Math.Min(r.Right - 4, homeX));
+            docked = false; DropFrames(); JumpTo(home, r, (int)homeX); stateAt += delay; app.Wake();
+        }
+        int DockStep(long now)
+        {
+            switch (st)
+            {
+                case St.Jump: if (Arc(now) >= 1) Go(St.Sit); return 15;
+                case St.Eat: bowl.At(bowlX, y); if (now - stateAt > 3500) Fed(); return 150;
+                case St.Sleep: if (S.Busy || now > nextAct) Go(St.Sit); return S.Busy ? 15 : 900;
+                case St.Sit:
+                    if (meal != null) { goal = x; bowlX = x + 15 * Cfgs.Scale; left = false; Go(St.Eat); bowl = new Bowl(app, meal); bowl.At(bowlX, y); }
+                    else if (S.Busy) { nextAct = Math.Max(nextAct, now + 3000); idle = Pose.Sit; }
+                    else if (now > nextAct) Decide(now);
+                    return S.Busy ? 150 : 200;
+                default: Go(St.Sit); return 15;
+            }
+        }
+        /// <summary>One step of a jump; 1 = landed.</summary>
+        double Arc(long now)
+        {
+            double t = Math.Max(0, Math.Min(1, (now - stateAt) / (double)jumpT)), ox = x; // before 0: still waiting for its turn
+            x = jx + (goal - jx) * t; y = jy + (platR.Top - jy) * t - 4 * jumpH * t * (1 - t); if (x != ox) left = x < ox; return t;
+        }
+        void Fed() { bool fav = Life.Eat(meal); meal = null; Touch(); Go(St.Sit); Mood(Bub.Heart, fav ? 6000 : 2500); }
 
         public PetForm(App a, CatCfg c, int px, int feet)
         {
@@ -56,16 +121,17 @@ namespace Meong
         public void ApplyHide()
         {
             if (gone) return;
+            if (docked) app.Restore();
             if (Off) { Leave(); DropBowl(); Hide(); } else if (!hiddenFs) { shown = -1; Appear(); }
             if (chat != null && chat.Visible) chat.Place();
         }
-        public void Vanish() { Leave(); gone = true; DropBowl(); Life.Sync(); Life.Save(); if (chat != null) chat.Keep(); S.Reset(); if (chat != null) { chat.ForceClose(); chat = null; } Close(); Dispose(); }
+        public void Vanish() { if (app.Max == this) app.Restore(); Leave(); gone = true; DropBowl(); Life.Sync(); Life.Save(); if (chat != null) chat.Keep(); S.Reset(); if (chat != null) { chat.ForceClose(); chat = null; } Close(); Dispose(); }
         protected override void Dispose(bool d) { DropFrames(); base.Dispose(d); }
 
         void DropFrames() { foreach (IntPtr b in frames.Values) Native.DeleteObject(b); frames.Clear(); shown = -1; }
         public void Relook() { if (chat != null) chat.Relook(); }
         public void Words() { if (chat != null) chat.Words(); }
-        public void Rescale() { DropFrames(); if (chat != null && chat.Visible) chat.Place(); }
+        public void Rescale() { if (docked) return; DropFrames(); if (chat != null && chat.Visible) chat.Place(); }
         public void Refreshed() { DropFrames(); if (chat != null) chat.Header(); app.Wake(); }
         public string ModeText { get { return S.AllowAll ? L.T("Allow all (this chat)", "Izinkan semua (obrolan ini)") : Cli.ModeLabel(Cfg.Ai, Cfg.Mode); } }
         /// <summary>"all" only lasts for this conversation, so it is never written to the config.</summary>
@@ -93,7 +159,7 @@ namespace Meong
             if (Cfg.Ai != c.Ai) { Cfg.Ai = c.Ai; Cfg.Model = ""; }
             Cfg.Folder = c.Folder; S.Id = c.Id; S.Saver = c.Saver; S.AllowAll = c.AllowAll; Cfgs.Save(); Chat.Reopen(c); Refreshed();
         }
-        public void OpenChat() { note = Bub.None; Touch(); if (st == St.Walk || st == St.Sleep || st == St.Duo) Go(St.Sit); Chat.Open(); app.Wake(); }
+        public void OpenChat() { if (app.Max != null && app.Max != this) { app.Maximize(this); return; } note = Bub.None; Touch(); if (st == St.Walk || st == St.Sleep || st == St.Duo) Go(St.Sit); Chat.Open(); app.Wake(); }
         /// <summary>Puts the chat away because something else needs attention; a pinned chat stays.</summary>
         public void HideChat() { if (chat != null && chat.Visible && !chat.Asking && !Cfg.Pin) chat.Hide(); }
         public bool PinnedOpen { get { return Cfg.Pin && chat != null && chat.Visible; } }
@@ -101,7 +167,7 @@ namespace Meong
         void DropBowl() { if (bowl != null) bowl.Dispose(); bowl = null; }
         void Go(St s) { if (s != St.Fetch && s != St.Eat) DropBowl(); if (s != St.Fall) through = false; if (s == St.Fall) y -= hop; hop = 0; st = s; if (s != St.Duo && duo != null) duo.End(false); stateAt = app.Now; idle = Pose.Sit; nextAct = app.Now + app.Rnd.Next(4000, 14000); }
         public void Recheck() { recheck = true; }
-        public void DropAt(int px, int py) { x = px; y = py; plat = IntPtr.Zero; vy = 0; SetHidden(false); Go(St.Fall); }
+        public void DropAt(int px, int py) { if (docked) app.Restore(); x = px; y = py; plat = IntPtr.Zero; vy = 0; SetHidden(false); Go(St.Fall); }
 
         public void SetHidden(bool h)
         {
@@ -115,6 +181,7 @@ namespace Meong
         {
             double dt = Math.Min(now - last, 60) / 1000.0; last = now;
             if (hiddenFs || Off) return 1000;
+            if (docked) { int w = DockStep(now); Render(now, false); return w; }
             bool calm = Calm; // a pinned chat does not hang above the cat, so the cat is free to walk
             int wait = 200;
 
@@ -134,7 +201,7 @@ namespace Meong
                     bowl.At(bowlX, y); wait = 20; break;
                 case St.Eat:
                     bowl.At(bowlX, y); wait = plat != IntPtr.Zero ? 50 : 150;
-                    if (now - stateAt > 3500) { bool fav = Life.Eat(meal); meal = null; Touch(); Go(St.Sit); Mood(Bub.Heart, fav ? 6000 : 2500); }
+                    if (now - stateAt > 3500) Fed();
                     break;
                 case St.Run: wait = app.Wand != null ? Stalk(now, dt, calm) : Chase(now, dt, calm); break;
                 case St.Leap: wait = Leap(now, dt); break;
@@ -151,12 +218,9 @@ namespace Meong
                 case St.Drag: wait = 15; break;
                 case St.Fall: Fall(dt); wait = 15; break;
                 case St.Jump:
-                    double t = Math.Min(1, (now - stateAt) / (double)jumpT);
-                    double ox = x; Rectangle tr;
+                    Rectangle tr;
                     if (jumpTo != IntPtr.Zero && !Desk.TryTop(jumpTo, Headroom, out tr)) { plat = IntPtr.Zero; vy = 0; Go(St.Fall); break; }
-                    x = jx + (goal - jx) * t; y = jy + (platR.Top - jy) * t - 4 * jumpH * t * (1 - t);
-                    if (x != ox) left = x < ox;
-                    if (t >= 1) { plat = jumpTo; Go(St.Sit); recheck = true; }
+                    if (Arc(now) >= 1) { plat = jumpTo; Go(St.Sit); recheck = true; }
                     wait = 15; break;
                 case St.Walk:
                     if (calm || Cfg.Stay) { Go(St.Sit); break; }
@@ -261,8 +325,8 @@ namespace Meong
 
         void Decide(long now)
         {
-            int r = app.Rnd.Next(100); if (app.Pets.Count > 1 && app.Rnd.Next(100) < 35 && TryPal(now)) return;
-            if (!Cfg.Stay)
+            int r = app.Rnd.Next(100); if (!docked && app.Pets.Count > 1 && app.Rnd.Next(100) < 35 && TryPal(now)) return;
+            if (!Cfg.Stay && !docked)
             {
                 if (now - lastTouch > 90000 && r < 22) { Go(St.Sleep); nextAct = now + app.Rnd.Next(60000, 240000); return; }
                 if (r < 40 && TryJump()) return;
@@ -355,7 +419,7 @@ namespace Meong
             {
                 if (frames.Count > 150) DropFrames();
                 Palette pal = Palette.Get(Cfg.Color);
-                int[] px = Sprites.Rasterize(Sprites.Draw(pal, p, f, blink, left, b, bf), pal, Cfgs.Scale);
+                int[] px = Sprites.Rasterize(Sprites.Draw(pal, p, f, blink, left, b, bf), pal, Sc);
                 Native.BITMAPINFO bi = new Native.BITMAPINFO(); bi.Size = 40; bi.Width = W; bi.Height = -H; bi.Planes = 1; bi.BitCount = 32;
                 IntPtr bits; bmp = Native.CreateDIBSection(IntPtr.Zero, ref bi, 0, out bits, IntPtr.Zero, 0);
                 if (bmp == IntPtr.Zero) return;
@@ -383,6 +447,7 @@ namespace Meong
         protected override void OnMouseMove(MouseEventArgs e)
         {
             if (!down) { Rub(Cursor.Position.X); return; }
+            if (docked) return; // cards are not moved around
             Point c = Cursor.Position;
             if (!moved && Math.Abs(c.X - downAt.X) + Math.Abs(c.Y - downAt.Y) < 6) return;
             if (!moved) { moved = true; plat = IntPtr.Zero; if (chat != null && !Cfg.Pin) chat.Hide(); seek = null; Go(St.Drag); }
@@ -396,7 +461,7 @@ namespace Meong
             if (e.Button != MouseButtons.Left || !down) return;
             down = false; Capture = false;
             if (moved) { Release(); return; }
-            if (chat != null && chat.Visible) chat.Hide(); else OpenChat();
+            if (!docked && chat != null && chat.Visible) chat.Hide(); else OpenChat();
         }
         protected override void OnMouseCaptureChanged(EventArgs e) { if (!Capture) Cursor = Hand.Open; if (down && moved && !Capture) { down = false; Release(); } }
 

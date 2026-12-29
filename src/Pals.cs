@@ -13,7 +13,7 @@ namespace Meong
         public PetForm Friend { get { return duo == null ? null : duo.A == this ? duo.B : duo.A; } }
 
         /// <summary>Has to stay near its chat: working, or an open chat hangs above it.</summary>
-        bool Calm { get { return S.Busy || (chat != null && chat.Visible && !Cfg.Pin); } }
+        bool Calm { get { return S.Busy || docked || (chat != null && chat.Visible && !Cfg.Pin); } }
         bool Free { get { return !gone && !Off && !hiddenFs && duo == null && meal == null && !Calm && (st == St.Sit || st == St.Walk || st == St.Sleep) && !Wants(app.Ball, false) && !Likes(app.Wand, false); } }
         bool Resting { get { return st == St.Sit || st == St.Walk || st == St.Sleep || st == St.Duo; } }
 
