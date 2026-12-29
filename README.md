@@ -6,6 +6,8 @@ Pixel cats that live on your Windows desktop and chat with the AI CLI you alread
 
 [![Download for Windows](https://img.shields.io/badge/%E2%AC%87_Download_for_Windows-2ea44f?style=for-the-badge)](https://github.com/loudyowen027/Meong/releases/latest/download/Meong-Setup.exe)
 
+<img src="images/desktop-en.png" width="800" alt="Meong cats on the desktop with a chat open">
+
 ## Install
 
 1. Download **[Meong-Setup.exe](https://github.com/loudyowen027/Meong/releases/latest/download/Meong-Setup.exe)** and open it.
@@ -18,6 +20,39 @@ Meong needs 64-bit Windows 10 or 11 and at least one AI CLI, installed and logge
 - **Update**: close Meong, then run the new installer. Settings, chats and cat memories are kept
 - **Uninstall**: Windows Settings > Apps. Your data stays unless you tick the box to delete it
 - **Without installing**: download [Meong.exe](https://github.com/loudyowen027/Meong/releases/latest/download/Meong.exe), put it in any folder and open it
+
+## How it looks
+
+### Chat with a cat
+
+Click a cat and type. Your message sits on a colored field. What the AI did is folded into one line (right above the answer); click that line to see every step, as shown here.
+
+<img src="images/steps-en.png" width="480" alt="Chat with the steps of the AI unfolded">
+
+### You decide what it may do
+
+Before the AI changes a file or runs a command, the cat asks. You see exactly what it wants to do, then choose Allow or Deny.
+
+<img src="images/ask-en.png" width="480" alt="Oren asks for permission to run npm install">
+
+### Full screen, with all cats beside it
+
+The strip on the left shows who is working, idle or asleep. Click another cat to go to its chat.
+
+<img src="images/full-en.png" width="800" alt="Full-screen chat with three cats in a strip on the left">
+
+### Care and look
+
+Left: the card of a cat, where you feed it and play with it. Right: transparency, color and background image of the chat.
+
+<img src="images/card-en.png" width="400" alt="Cat card with fullness, happiness and affection">
+<img src="images/look-en.png" width="400" alt="Chat look settings">
+
+### They have a life of their own
+
+Cats groom each other, chase the feather wand and nap together.
+
+<img src="images/play.png" width="800" alt="Cats grooming, playing with the feather wand and napping">
 
 ## Features
 

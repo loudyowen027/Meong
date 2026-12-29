@@ -10,6 +10,9 @@
 !/installer/
 !/src/
 !/tests/
+!/images/
+images/*
+!images/*.png
 src/*
 !src/*.cs
 installer/*

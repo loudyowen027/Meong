@@ -4,6 +4,8 @@
 
 [![Download buat Windows](https://img.shields.io/badge/%E2%AC%87_Download_buat_Windows-2ea44f?style=for-the-badge)](https://github.com/loudyowen027/Meong/releases/latest/download/Meong-Setup.exe)
 
+<img src="images/desktop-id.png" width="800" alt="Kucing Meong di desktop dengan chat yang kebuka">
+
 ## Pasang
 
 1. Download **[Meong-Setup.exe](https://github.com/loudyowen027/Meong/releases/latest/download/Meong-Setup.exe)**, terus buka.
@@ -16,6 +18,39 @@ Butuh Windows 10/11 64-bit dan minimal satu CLI AI yang udah terpasang dan login
 - Update: tutup Meong, jalanin installer yang baru. Setelan, obrolan, dan ingatan kucing tetap ada.
 - Copot: Settings Windows > Apps. Data tetap ada kecuali lo centang buat dihapus.
 - Tanpa pasang: download [Meong.exe](https://github.com/loudyowen027/Meong/releases/latest/download/Meong.exe), taruh di folder mana aja, buka.
+
+## Tampilannya
+
+### Ngobrol sama kucing
+
+Klik kucingnya, terus ketik. Pesan lo ada di kotak berwarna. Yang dikerjain AI dilipat jadi satu baris di atas jawabannya; klik baris itu buat lihat semua langkahnya, kayak di gambar ini.
+
+<img src="images/steps-id.png" width="480" alt="Chat dengan langkah AI yang lagi dibuka">
+
+### Lo yang nentuin izinnya
+
+Sebelum AI ngubah file atau jalanin command, kucingnya nanya dulu. Kelihatan persis apa yang mau dia lakuin, terus pilih Izinkan atau Tolak.
+
+<img src="images/ask-id.png" width="480" alt="Oren minta izin jalanin npm install">
+
+### Satu layar penuh, semua kucing di samping
+
+Deretan di kiri nunjukin siapa yang lagi kerja, nganggur, atau tidur. Klik kucing lain buat pindah ke chat dia.
+
+<img src="images/full-id.png" width="800" alt="Chat satu layar penuh dengan tiga kucing di sisi kiri">
+
+### Rawat kucing dan atur tampilan
+
+Kiri: kartu kucing, tempat ngasih makan dan ngajak main. Kanan: transparansi, warna, dan gambar background chat.
+
+<img src="images/card-id.png" width="400" alt="Kartu kucing: kenyang, senang, sayang">
+<img src="images/look-id.png" width="400" alt="Pengaturan tampilan chat">
+
+### Mereka punya kesibukan sendiri
+
+Kucingnya jilat-jilatan, ngejar bulu kucing, dan tidur bareng.
+
+<img src="images/play.png" width="800" alt="Kucing jilat-jilatan, main bulu kucing, dan tidur bareng">
 
 ## Pemakaian
 
