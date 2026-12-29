@@ -22,7 +22,7 @@ namespace Meong
         static string Hint0 { get { return L.T("Enter sends · Shift+Enter new line · / menu · Ctrl+V image", "Enter kirim · Shift+Enter baris baru · / menu · Ctrl+V gambar"); } }
         static string Hint1 { get { return L.T("↑↓ choose · Enter runs · Tab completes · Esc closes the menu", "↑↓ pilih · Enter jalanin · Tab lengkapi · Esc tutup menu"); } }
         readonly ToolTip tips = new ToolTip();
-        readonly Font mono = new Font("Consolas", 9.5f), bold, small = new Font("Segoe UI", 8.25f), h1, icons = new Font("Segoe MDL2 Assets", 10.5f);
+        readonly Font mono = new Font("Consolas", 9.5f), bold, small = new Font("Segoe UI", 8.25f), gap = new Font("Segoe UI", 6f), h1, icons = new Font("Segoe MDL2 Assets", 10.5f);
         readonly List<string> history = new List<string>(); int histAt;
         PermReq asking; StatusPanel status; int streamAt = -1; readonly StringBuilder stream = new StringBuilder(); bool closing;
         public ChatLog Log = new ChatLog(); public bool Asking; string draft = "";
@@ -54,7 +54,8 @@ namespace Meong
 
             log.Dock = DockStyle.Fill; log.ReadOnly = true; log.BorderStyle = BorderStyle.None; log.Font = Font;
             log.ScrollBars = RichTextBoxScrollBars.Vertical; log.DetectUrls = true; log.TabStop = false;
-            log.LinkClicked += OnLink;
+            log.LinkClicked += OnLink; log.Hot = delegate(Point at) { return Head(at) != null; }; wall.Under = Bubbles;
+            log.MouseUp += delegate(object s, MouseEventArgs e) { Block b = e.Button == MouseButtons.Left && log.SelectionLength == 0 ? Head(e.Location) : null; if (b != null) Flip(b); };
             wall.Dock = DockStyle.Fill; wall.Padding = new Padding(S(12), S(8), S(4), S(4)); wall.Controls.Add(log);
 
             foot.Dock = DockStyle.Bottom; foot.Height = S(84);
@@ -102,7 +103,7 @@ namespace Meong
             log.AccessibleName = L.T("Conversation", "Isi obrolan"); input.AccessibleName = L.T("Message", "Pesan"); menu.AccessibleName = L.T("Command menu", "Menu perintah");
             no.Text = L.T("Deny", "Tolak"); yes.Text = L.T("Allow", "Izinkan"); all.Text = L.T("Allow all in this chat", "Izinkan semua obrolan ini"); hint.Text = menu.Visible ? Hint1 : Hint0;
             Header(); SendState(); AskTitle(); if (status != null) status.Words();
-            if (Log.Items.Count == 0 && !pet.S.Busy) { log.Clear(); Welcome(); }
+            if (Log.Items.Count == 0 && !pet.S.Busy) { Wipe(); Welcome(); }
         }
         void Tip(Button b, string s) { b.AccessibleName = s; tips.SetToolTip(b, s); }
         void AskTitle() { if (asking != null) permTitle.Text = pet.Cfg.Name + L.T(" asks for permission: ", " minta izin: ") + Session.Safe(asking.Tool ?? "?").Replace("\n", " "); }
@@ -349,7 +350,7 @@ namespace Meong
             if (s.Length > 0) { history.Add(s); if (history.Count > 50) history.RemoveAt(0); histAt = history.Count; }
             List<Pic> pics = shots.Take(); if (s.Length == 0) said = L.T("Look at this image.", "Lihat gambar ini.");
             foreach (Pic p in pics) { s += (s.Length > 0 ? "\n" : "") + "[" + L.T("image: ", "gambar: ") + Session.Safe(p.Name) + "]"; p.Dispose(); } // only the small preview goes, the image itself is still being sent
-            Add("\n" + s.Replace("\r\n", "\n") + "\n", th.Accent, bold, th.Bg);
+            You(s);
             if (Log.Title == "") Log.Title = Session.Safe(s).Replace('\r', ' ').Replace('\n', ' ');
             if (Log.Title.Length > 200) Log.Title = Log.Title.Substring(0, 200);
             Log.Ai = pet.Cfg.Ai; Log.Folder = pet.Cfg.Folder; Log.Cat = pet.Cfg.Name; Log.Add("u", s);
@@ -568,7 +569,7 @@ namespace Meong
         void Welcome() { string ai = Cli.Label(pet.Cfg.Ai); Info(L.T("Meow! How can I help?\nThis uses the account already set up in the " + ai + " CLI.", "Meong! Mau dibantu apa?\nLogin-nya ikut akun yang udah kepasang di CLI " + ai + ".")); }
         public void Restart()
         {
-            bool had = Log.Items.Count > 0; Log = new ChatLog(); told = false; streamAt = -1; stream.Length = 0; log.Clear(); Welcome();
+            bool had = Log.Items.Count > 0; Log = new ChatLog(); told = false; Wipe(); Welcome();
             if (had) Info(L.T("Your last chat is saved. To go back: the history button above, or /history.", "Obrolan tadi kesimpen. Buat balik: tombol riwayat di atas, atau /history."));
             Header(); SendState(); Permission();
         }
@@ -585,14 +586,15 @@ namespace Meong
         /// <summary>Shows a conversation from the history; the session itself is switched by PetForm.Resume.</summary>
         public void Reopen(ChatLog c)
         {
-            Log = c; told = false; streamAt = -1; stream.Length = 0; log.Clear();
+            Log = c; told = false; Wipe();
             Native.SendMessage(log.Handle, 0xB, IntPtr.Zero, IntPtr.Zero);
             try
             {
                 foreach (string[] i in c.Items)
-                    if (i[0] == "u") Add("\n" + i[1].Replace("\r\n", "\n") + "\n", th.Accent, bold, th.Bg);
+                    if (i[0] == "u") You(i[1]);
                     else if (i[0] == "a") { Add("\n", th.Text, Font, th.Bg); Markdown(i[1]); }
-                    else if (i[0] == "t") Add("› " + i[1] + "\n", th.Dim, small, th.Bg);
+                    else if (i[0] == "t") Step(i[1]);
+                    else if (i[0] == "i" && (i[1] == "allowed" || i[1] == "diizinkan") && Group() != null) Step(" " + i[1]);
                     else Add((i[0] == "e" ? "\n" : "  ") + i[1] + "\n", i[0] == "e" ? th.Error : th.Dim, i[0] == "e" ? Font : small, th.Bg);
             }
             finally { Native.SendMessage(log.Handle, 0xB, new IntPtr(1), IntPtr.Zero); log.Repaint(); }
@@ -632,11 +634,77 @@ namespace Meong
 
         void Add(string s, Color c, Font f, Color back)
         {
-            log.Select(log.TextLength, 0); log.SelectionColor = c; log.SelectionFont = f;
+            log.Select(log.TextLength, 0); Put(s, c, f, back);
+        }
+        /// <summary>Writes at the caret, which ends up behind the text.</summary>
+        void Put(string s, Color c, Font f, Color back)
+        {
+            log.SelectionColor = c; log.SelectionFont = f;
             if (back == th.Bg) log.NoFill(); else log.SelectionBackColor = back; // no fill keeps a background image visible
             log.SelectedText = s;
         }
         void ToEnd() { if (Visible) { log.Select(log.TextLength, 0); log.ScrollToCaret(); } }
+
+        // ---------------------------------------------------------------- your messages (on a colored field) and the steps of the AI (folded)
+        /// <summary>A part of the transcript that is more than text. Steps = null: a message of the user.</summary>
+        sealed class Block { public int At, Len, Head; public List<string> Steps; public bool Open; }
+        readonly List<Block> blocks = new List<Block>();
+
+        void Wipe() { blocks.Clear(); streamAt = -1; stream.Length = 0; log.Clear(); }
+
+        void You(string s)
+        {
+            Add("\n", th.Text, Font, th.Bg); Block b = new Block(); b.At = log.TextLength;
+            log.SelectionIndent = S(12); log.SelectionRightIndent = S(18); Add(s.Replace("\r\n", "\n") + "\n", th.Text, Font, th.Bg); b.Len = log.TextLength - b.At; blocks.Add(b);
+            log.SelectionIndent = log.SelectionRightIndent = 0; Add("\n", th.Dim, gap, th.Bg);
+        }
+
+        /// <summary>Paints the fields behind the user's messages. Positions are asked from the transcript, so they follow scrolling and wrapping.</summary>
+        void Bubbles(Graphics g)
+        {
+            if (blocks.Count == 0 || !log.IsHandleCreated) return;
+            g.SetClip(new Rectangle(0, log.Top, wall.Width, log.Height)); g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+            using (SolidBrush bar = new SolidBrush(th.Accent))
+                foreach (Block b in blocks)
+                {
+                    if (b.Steps != null) continue;
+                    int y = log.GetPositionFromCharIndex(b.At).Y, end = log.GetPositionFromCharIndex(b.At + b.Len - 1).Y + Font.Height; if (end < -S(8) || y > log.Height + S(8)) continue;
+                    Rectangle r = new Rectangle(log.Left, log.Top + y - S(5), log.ClientSize.Width - S(6), end - y + S(10));
+                    StatusPanel.Pill(g, r, S(12), th.Bubble, true); g.FillRectangle(bar, r.X, r.Y + S(6), S(3), r.Height - S(12));
+                }
+            g.ResetClip(); g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.Default;
+        }
+
+        /// <summary>The steps at the very end of the transcript; null when something else was written after them.</summary>
+        Block Group() { Block b = blocks.Count > 0 ? blocks[blocks.Count - 1] : null; return b != null && b.Steps != null && b.At + b.Len == log.TextLength ? b : null; }
+        /// <summary>Adds a step to the group at the end, or starts a new group. A step that starts with a space is a note and is not counted.</summary>
+        void Step(string s)
+        {
+            Block b = Group(); if (b == null) { b = new Block(); b.At = log.TextLength; b.Steps = new List<string>(); blocks.Add(b); }
+            b.Steps.Add(s); Draw(b);
+        }
+        void Draw(Block b)
+        {
+            int was = b.Len; log.Select(b.At, b.Len); log.ReadOnly = false; if (was > 0) log.SelectedText = "";
+            Put((b.Open ? "▼ " : "► ") + Steps.Sum(b.Steps) + "\n", th.Dim, small, th.Bg); b.Head = log.SelectionStart - b.At;
+            if (b.Open) { log.SelectionIndent = S(16); foreach (string s in b.Steps) Put(s + "\n", th.Dim, small, th.Bg); log.SelectionIndent = 0; }
+            log.ReadOnly = true; b.Len = log.SelectionStart - b.At; int d = b.Len - was;
+            foreach (Block o in blocks) if (o.At > b.At) o.At += d;
+            if (streamAt > b.At) streamAt += d;
+        }
+        void Flip(Block b) { Point at = log.Scrolled; b.Open = !b.Open; Frozen(delegate { Draw(b); log.Scrolled = at; }); if (status == null) input.Focus(); }
+        void Frozen(Action a)
+        {
+            Native.SendMessage(log.Handle, 0xB, IntPtr.Zero, IntPtr.Zero);
+            try { a(); } finally { Native.SendMessage(log.Handle, 0xB, new IntPtr(1), IntPtr.Zero); log.Repaint(); }
+        }
+        /// <summary>The group whose summary line is at this point.</summary>
+        Block Head(Point p)
+        {
+            foreach (Block b in blocks)
+                if (b.Steps != null && p.Y >= log.GetPositionFromCharIndex(b.At).Y && p.Y < log.GetPositionFromCharIndex(b.At + b.Head - 1).Y + small.Height) return b;
+            return null;
+        }
 
         public void Stream(string s)
         {
@@ -654,7 +722,7 @@ namespace Meong
             {
                 log.Select(streamAt, log.TextLength - streamAt); log.ReadOnly = false; log.SelectedText = ""; log.ReadOnly = true;
                 Markdown(text); streamAt = -1; stream.Length = 0;
-                if (log.TextLength > 300000) { log.Select(0, 100000); log.ReadOnly = false; log.SelectedText = ""; log.ReadOnly = true; }
+                if (log.TextLength > 300000) { log.Select(0, 100000); log.ReadOnly = false; log.SelectedText = ""; log.ReadOnly = true; blocks.RemoveAll(delegate(Block b) { return b.At < 100000; }); foreach (Block b in blocks) b.At -= 100000; }
             }
             finally { Native.SendMessage(log.Handle, 0xB, new IntPtr(1), IntPtr.Zero); log.Repaint(); }
             if (text.Length > 0) { Log.Add("a", text); Keep(); }
@@ -683,7 +751,7 @@ namespace Meong
             }
         }
 
-        public void ToolLine(string s) { StreamEnd(); Add("› " + s + "\n", th.Dim, small, th.Bg); Log.Add("t", s); Keep(); ToEnd(); }
+        public void ToolLine(string s) { StreamEnd(); Frozen(delegate { Step(s); }); Log.Add("t", s); Keep(); ToEnd(); }
 
         public void Done(bool ok, string err)
         {
@@ -720,7 +788,8 @@ namespace Meong
         void Answer(bool allow)
         {
             PermReq r = asking; if (r == null) return;
-            Add("  " + (allow ? L.T("allowed", "diizinkan") : L.T("denied", "ditolak")) + "\n", allow ? th.Dim : th.Error, small, th.Bg);
+            if (allow && Group() != null) Frozen(delegate { Step(" " + L.T("allowed", "diizinkan")); });
+            else Add("  " + (allow ? L.T("allowed", "diizinkan") : L.T("denied", "ditolak")) + "\n", allow ? th.Dim : th.Error, small, th.Bg);
             Log.Add("i", allow ? L.T("allowed", "diizinkan") : L.T("denied", "ditolak")); pet.S.Answer(r, allow);
         }
     }

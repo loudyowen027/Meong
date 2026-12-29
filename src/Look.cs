@@ -15,6 +15,9 @@ namespace Meong
     {
         public bool Dark; public Color Bg, Panel, Text, Dim, Accent, Code, Error, Border;
 
+        /// <summary>The field behind the user's own messages. Only painted, never part of the text.</summary>
+        public Color Bubble { get { Color b = Mix(Bg, Accent, 0.18); return Contrast(Text, b) >= 4 ? b : Mix(Bg, Dark ? Color.Black : Color.White, 0.25); } } // strong colors: away from the text, so it stays readable
+
         /// <summary>The built-in colors, following the light/dark setting of Windows.</summary>
         static Theme Windows()
         {
@@ -156,13 +159,14 @@ namespace Meong
     /// <summary>Holds the transcript and paints the background image behind it.</summary>
     sealed class Wall : Panel
     {
-        Bitmap back; readonly Config cfg; bool see;
+        Bitmap back; readonly Config cfg; bool see; public Action<Graphics> Under; // Under: painted on the background, behind the text
         public Wall(Config c) { cfg = c; DoubleBuffered = true; ResizeRedraw = true; }
-        /// <summary>With an image, children are painted together with it off-screen; otherwise scrolling would flicker.</summary>
-        protected override CreateParams CreateParams { get { CreateParams p = base.CreateParams; if (see) p.ExStyle |= 0x2000000; return p; } }
-        public void Reload(bool image) { Drop(); if (see != image) { see = image; UpdateStyles(); } Invalidate(true); }
+        /// <summary>Children are painted together with the background off-screen; otherwise scrolling would flicker.</summary>
+        protected override CreateParams CreateParams { get { CreateParams p = base.CreateParams; p.ExStyle |= 0x2000000; return p; } }
+        public void Reload(bool image) { Drop(); see = image; Invalidate(true); }
         void Drop() { if (back != null) back.Dispose(); back = null; }
-        protected override void OnPaintBackground(PaintEventArgs e)
+        protected override void OnPaintBackground(PaintEventArgs e) { Back(e); if (Under != null) Under(e.Graphics); }
+        void Back(PaintEventArgs e)
         {
             Bitmap i = see && Width > 0 && Height > 0 ? Wallpaper.Get(cfg) : null; if (i == null) { base.OnPaintBackground(e); return; }
             if (back == null || back.Size != Size) { Drop(); back = Wallpaper.Draw(i, Size, Theme.Base(cfg), cfg.ImageClear / 100.0); }
@@ -171,12 +175,22 @@ namespace Meong
         protected override void Dispose(bool d) { Drop(); base.Dispose(d); }
     }
 
-    /// <summary>The transcript; can let the wall behind it show through.</summary>
+    /// <summary>The transcript; the wall behind it shows through.</summary>
     sealed class Transcript : RichTextBox
     {
-        bool see; public bool See { get { return see; } }
-        public void SetSee(bool v) { if (see == v) return; see = v; if (IsHandleCreated) RecreateHandle(); }
-        protected override CreateParams CreateParams { get { CreateParams p = base.CreateParams; if (see) p.ExStyle |= 0x20; return p; } }
+        /// <summary>There is an image on the wall.</summary>
+        public bool See { get; private set; }
+        public void SetSee(bool v) { See = v; }
+        /// <summary>Tells whether a point can be clicked, for the hand cursor.</summary>
+        public Func<Point, bool> Hot;
+        protected override void WndProc(ref Message m)
+        {
+            if (m.Msg == 0x20 && ((int)m.LParam.ToInt64() & 0xFFFF) == 1 && Hot != null && Hot(PointToClient(MousePosition))) { Cursor.Current = Cursors.Hand; m.Result = new IntPtr(1); return; }
+            base.WndProc(ref m);
+        }
+        [DllImport("user32.dll", EntryPoint = "SendMessageW")] static extern IntPtr SendPoint(IntPtr h, int m, IntPtr w, ref Point p);
+        public Point Scrolled { get { Point p = Point.Empty; SendPoint(Handle, 0x4DD, IntPtr.Zero, ref p); return p; } set { SendPoint(Handle, 0x4DE, IntPtr.Zero, ref value); } }
+        protected override CreateParams CreateParams { get { CreateParams p = base.CreateParams; p.ExStyle |= 0x20; return p; } }
         [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr h, int m, IntPtr w, int[] format);
         [DllImport("ole32.dll")] static extern int RevokeDragDrop(IntPtr h);
         /// <summary>The control of Windows refuses everything dropped on it; without its own target the chat window gets it.</summary>
@@ -184,10 +198,10 @@ namespace Meong
         /// <summary>Text typed at the caret gets no fill. SelectionBackColor = Color.Empty should do this, but .NET sends it without effect.</summary>
         public void NoFill() { int[] f = new int[29]; f[0] = 116; f[1] = f[2] = 0x4000000; SendMessage(Handle, 0x444, new IntPtr(1), f); } // CHARFORMAT2 with CFE_AUTOBACKCOLOR
         /// <summary>See-through text has no background of its own, so old pixels only go away when the wall is painted again.</summary>
-        public void Repaint() { if (see && Parent != null) Parent.Invalidate(Bounds, true); else Invalidate(); }
-        protected override void OnVScroll(EventArgs e) { base.OnVScroll(e); if (see) Repaint(); }
-        protected override void OnTextChanged(EventArgs e) { base.OnTextChanged(e); if (see) Repaint(); }
-        protected override void OnSelectionChanged(EventArgs e) { base.OnSelectionChanged(e); if (see) Repaint(); }
+        public void Repaint() { if (Parent != null) Parent.Invalidate(Bounds, true); else Invalidate(); }
+        protected override void OnVScroll(EventArgs e) { base.OnVScroll(e); Repaint(); }
+        protected override void OnTextChanged(EventArgs e) { base.OnTextChanged(e); Repaint(); }
+        protected override void OnSelectionChanged(EventArgs e) { base.OnSelectionChanged(e); Repaint(); }
     }
 
     /// <summary>A text box where Ctrl+Backspace deletes the word before the caret. The one of Windows types a DEL character instead, seen as a small square.</summary>

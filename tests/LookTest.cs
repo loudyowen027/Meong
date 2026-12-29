@@ -37,6 +37,26 @@ static class LookTest {
     Thread t = new Thread(delegate() { try { Run(); } catch (Exception e) { fails++; Console.WriteLine(e); } });
     t.SetApartmentState(ApartmentState.STA); t.Start(); t.Join(); Console.WriteLine(fails == 0 ? "ALL PASS" : fails + " FAILED"); Environment.Exit(fails); return 0; }
 
+  static void Click(Control log, int x, int y) { IntPtr at = new IntPtr(y << 16 | x); Native.SendMessage(log.Handle, 0x201, new IntPtr(1), at); Native.SendMessage(log.Handle, 0x202, IntPtr.Zero, at); Pump(100); }
+  /// <summary>Steps of the AI are folded into one line, and the user's messages have a field behind them.</summary>
+  static void Folded(App app, PetForm pet, ChatForm c, Transcript log, Control wall, Rectangle area) {
+    app.Cfg.Opacity = 99; app.Relook(); c.Restart(); ChatLog l = new ChatLog(); l.Add("u", "Tolong cek projectnya,\nterus rapihin ya"); l.Add("t", "Bash: git status"); l.Add("i", "diizinkan"); l.Add("t", "Read: a.txt"); l.Add("a", "Beres, **satu** file."); l.Id = "x"; c.Reopen(l);
+    Check("reopened steps are folded", log.Text.Contains("► Jalanin 1 command, lihat file 1x\n") && !log.Text.Contains("git status") && !log.Text.Contains("diizinkan"), log.Text);
+    M(c, "You", "Pesan kedua yang agak panjang supaya kepotong jadi beberapa baris di chat yang sempit ini, biar kelihatan kotaknya ikut melebar ke bawah."); c.ToolLine("Bash: npm test"); c.ToolLine("Edit: b.txt"); c.ToolLine("WebSearch: kucing"); c.ToolLine("mcp__x: y"); c.Stream("Jawaban **kedua** ");
+    string folded = log.Text; Check("live steps share one line", folded.Contains("► Jalanin 1 command, ubah file 1x, cari di web 1x, pakai 1 alat lain\n") && !folded.Contains("npm test"), folded);
+    Same(c, area, "16-folded"); Theme th = (Theme)F(c, "th"); Point u = log.GetPositionFromCharIndex(folded.IndexOf("Pesan kedua")), an = log.GetPositionFromCharIndex(folded.IndexOf("Jawaban"));
+    using (Bitmap b = Grab(c, false)) { int x = wall.Left + log.Right - 60 - App.S(10); Color p = b.GetPixel(wall.Left + log.Left + App.S(7), wall.Top + log.Top + u.Y + 8), q = b.GetPixel(wall.Left + log.Left + log.ClientSize.Width - App.S(12), wall.Top + log.Top + an.Y + 8); Check("only the user's message has a field", Math.Abs(p.R - th.Bubble.R) + Math.Abs(p.G - th.Bubble.G) + Math.Abs(p.B - th.Bubble.B) < 12 && Math.Abs(q.R - th.Bg.R) + Math.Abs(q.G - th.Bg.G) + Math.Abs(q.B - th.Bg.B) < 12, p + " " + q); }
+    Point h = log.GetPositionFromCharIndex(folded.IndexOf("► Jalanin 1 command, lihat")); Click(log, h.X + 20, h.Y + 6);
+    Check("a click unfolds the steps", log.Text.Contains("▼ Jalanin 1 command, lihat file 1x\nBash: git status\n diizinkan\nRead: a.txt\n") && !log.Text.Contains("npm test"), log.Text); Same(c, area, "17-unfolded");
+    c.Stream("selesai."); c.StreamEnd(); Check("unfolding while answering keeps the answer whole", log.Text.EndsWith("\nJawaban kedua selesai.\n"), log.Text);
+    int second = log.Text.IndexOf("► Jalanin 1 command, ubah"); h = log.GetPositionFromCharIndex(second); Click(log, h.X + 20, h.Y + 6); Check("the group below opens too", log.Text.Contains("Bash: npm test\nEdit: b.txt\n"), log.Text);
+    app.Cfg.ChatColor = 0x14342B; app.Relook(); Same(c, area, "18-other-color"); h = log.GetPositionFromCharIndex(log.Text.IndexOf("▼ Jalanin 1 command, ubah")); Click(log, h.X + 20, h.Y + 6); h = log.GetPositionFromCharIndex(log.Text.IndexOf("▼ Jalanin 1 command, lihat")); Click(log, h.X + 20, h.Y + 6);
+    Check("folding again after a color change", log.Text == folded.Replace("Jawaban **kedua** ", "Jawaban kedua selesai.\n"), log.Text);
+    log.Select(log.Text.IndexOf("Beres"), 1); Check("the answer is not indented", log.SelectionIndent == 0 && log.SelectionRightIndent == 0, log.SelectionIndent); log.Select(log.TextLength, 0);
+    foreach (int rgb in new int[] { -1, 0xFFFFFF, 0, 0x808080, 0xFF0000, 0x0000FF, 0x00FF00, 0xF6A54A }) { app.Cfg.ChatColor = rgb; Theme t = Theme.For(app.Cfg); double k = Theme.Contrast(t.Text, t.Bubble); Check("message readable on its field " + rgb.ToString("X6"), k >= 3.9, k.ToString("0.0")); }
+    app.Cfg.ChatColor = -1; app.Relook(); M(c, "You", "awal"); c.ToolLine("Bash: x"); for (int i = 0; i < 4; i++) { c.Stream(new string('a', 90000)); c.StreamEnd(); } c.ToolLine("Bash: ekor"); Check("positions survive trimming a long chat", log.Text.EndsWith("► Jalanin 1 command\n") && log.TextLength < 310000, log.TextLength);
+    c.Restart(); c.ToolLine("Bash: baru"); Check("a new chat starts clean", log.Text.EndsWith("► Jalanin 1 command\n"), log.Text);
+  }
   static void Run() {
     Check("config is a sandbox", Environment.GetEnvironmentVariable("MEONG_DIR") != null, Config.Dir);
     Config cfg = new Config(); CatCfg k = new CatCfg(); k.Folder = dir; cfg.Cats.Add(k); App app = new App(cfg); PetForm pet = app.Pets[0];
@@ -87,6 +107,7 @@ static class LookTest {
     foreach (int rgb in colors) { Color q = Color.FromArgb(rgb); int top = Math.Max(q.R, Math.Max(q.G, q.B)), low = Math.Min(q.R, Math.Min(q.G, q.B)); Color z = Color.FromArgb(Theme.Hsv((int)Math.Round(q.GetHue()) % 360, top == 0 ? 0 : (int)Math.Round((top - low) * 100.0 / top), (int)Math.Round(top / 2.55))); Check("mixing gives back " + rgb.ToString("X6"), Math.Abs(z.R - q.R) + Math.Abs(z.G - q.G) + Math.Abs(z.B - q.B) <= 9, z); }
     li.SelectedIndex = Row(f, "Balikin"); Key(f, Keys.Enter); Pump(100); Check("back to the default look", c.Opacity == 1 && cfg.ChatColor == -1 && ((Theme)F(c, "th")).Same(th0) && log.TextLength > 100, null);
     Key(f, Keys.Escape); Key(f, Keys.Escape); Pump(100); Check("two steps back to the chat", f.Closed && F(c, "status") == null && c.Visible && !c.Asking, null);
+    Folded(app, pet, c, log, wall, area);
     Check("nothing in the error log", !File.Exists(Path.Combine(Config.Dir, "error.log")), "see error.log"); app.Quit();
   }
 }

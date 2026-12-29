@@ -494,7 +494,7 @@ namespace Meong
             }
             return tool ?? "tool";
         }
-        static string OneLine(string s) { s = Safe(s).Replace("\r", " ").Replace("\n", " "); return s.Length > 160 ? s.Substring(0, 160) + "…" : s; }
+        static string OneLine(string s) { s = Safe(s).Replace("\r", " ").Replace("\n", " "); return s.Length > 600 ? s.Substring(0, 600) + "…" : s; }
 
         /// <summary>Makes invisible and text-reversing characters visible, so a command can't be disguised.</summary>
         public static string Safe(string s)
