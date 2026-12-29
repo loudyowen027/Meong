@@ -15,7 +15,7 @@ namespace Meong
         readonly App app; readonly Font bold, small = new Font("Segoe UI", 8.25f);
         public Rectangle Area, Wa; public Snap At = Snap.Full;                   // Area: the part of the screen that chat and strip share; Wa: all of that screen without the taskbar
         int card, cols = 1, over = -1, scale; string shown = "";
-        const int Gap = 8, Text1 = 40;
+        const int Gap = 8, Text1 = 40; public const int MinStrip = 92; bool edge, grip; int gripX; // edge: the mouse is on the line between strip and chat; grip: that line is being dragged
 
         static int S(int v) { return App.S(v); }
         public static int WidthFor(int scale) { return Math.Max(S(150), Canvas.W * scale + S(48)); }
@@ -39,8 +39,12 @@ namespace Meong
                 app.Stretch(Rectangle.FromLTRB(e == 1 || e == 4 || e == 7 ? Math.Min(r.L, Area.Right - Width - S(ChatForm.MinW)) : Area.Left, r.T, Area.Right, r.B)); app.Max.Chat.Place();
                 r.L = Left; r.T = Top; r.R = Right; r.B = Bottom; Marshal.StructureToPtr(r, m.LParam, false); m.Result = new IntPtr(1); return;
             }
-            base.WndProc(ref m); if (m.Msg == 0x232) app.Stretched();
+            if (m.Msg == 0x46 && !stacking) Marshal.WriteInt32(m.LParam, 32, Marshal.ReadInt32(m.LParam, 32) | 4); // Windows puts a window on top when its edge is dragged: that would cover the cats
+            if (m.Msg == 0x231) app.Front();
+            base.WndProc(ref m); if (m.Msg != 0x232) return; app.Stretched(); if (app.Max != null && Native.GetForegroundWindow() == Handle) app.Max.Chat.Activate(); // the keyboard stays with the chat
         }
+        bool stacking; /// <summary>The only way the strip gets above or below other windows.</summary>
+        public void Stack(IntPtr after) { stacking = true; try { Native.SetWindowPos(Handle, after, 0, 0, 0, 0, App.Still); } finally { stacking = false; } }
         /// <summary>The outer edges of the strip, as Windows numbers them; 0 = none.</summary>
         int EdgeAt(Point p)
         {
@@ -79,10 +83,20 @@ namespace Meong
         /// <summary>Cats are drawn smaller here when they would not all fit below each other, and then sit in more than one column.</summary>
         void Measure()
         {
-            int n = Math.Max(1, app.Pets.Count); scale = Math.Min(5, app.Cfg.Scale); cols = 1; // larger would leave too little for the chat
+            int n = Math.Max(1, app.Pets.Count); if (app.Cfg.StripW > 0 && Fill(n, Math.Max(S(MinStrip), Math.Min(Area.Width - S(ChatForm.MinW), S(app.Cfg.StripW))))) return; scale = Math.Min(5, app.Cfg.Scale); cols = 1; // larger would leave too little for the chat
             while (scale > 1 && n * (Canvas.H * scale + S(Text1 + Gap)) + S(Gap) > Area.Height) scale--;
             card = Canvas.H * scale + S(Text1); while (cols < n && (n + cols - 1) / cols * (card + S(Gap)) + S(Gap) > Area.Height) cols++;
             Bounds = new Rectangle(Area.Left, Area.Top, cols == 1 ? WidthFor(scale) : S(13) + cols * Math.Max(S(76), Canvas.W * scale + S(8)), Area.Height);
+        }
+        /// <summary>The width the user chose: the largest cats that fit in it, never larger than in the settings. False when they do not fit at all.</summary>
+        bool Fill(int n, int w)
+        {
+            for (int s = app.Cfg.Scale; s > 0; s--) for (int c = 1; c <= n && (w - S(13)) / c >= Math.Max(S(76), Canvas.W * s + S(8)); c++)
+            {
+                int h = Canvas.H * s + S(Text1); if ((n + c - 1) / c * (h + S(Gap)) + S(Gap) > Area.Height) continue;
+                scale = s; cols = c; card = h; Bounds = new Rectangle(Area.Left, Area.Top, w, Area.Height); return true;
+            }
+            return false;
         }
         Rectangle Card(int i) { int w = (Width - S(13)) / cols; return new Rectangle(S(6) + i % cols * w, S(Gap) + i / cols * (card + S(Gap)), w, card); }
         Rectangle Bar(int i) { Rectangle c = Card(i); return new Rectangle(c.X + S(12), c.Bottom - S(5), c.Width - S(24), S(3)); }
@@ -105,10 +119,22 @@ namespace Meong
 
         int Under(Point p) { for (int i = 0; i < app.Pets.Count; i++) if (Card(i).Contains(p)) return i; return -1; }
         void Over(int i) { if (i == over) return; over = i; Cursor = i < 0 ? Cursors.Default : Cursors.Hand; Invalidate(); }
-        protected override void OnMouseMove(MouseEventArgs e) { Over(Under(e.Location)); }
-        protected override void OnMouseLeave(EventArgs e) { Over(-1); }
+        void Edge(bool on) { if (on) Over(-1); if (on == edge) return; edge = on; Cursor = on ? Cursors.SizeWE : over < 0 ? Cursors.Default : Cursors.Hand; Invalidate(); }
+        protected override void OnMouseDown(MouseEventArgs e)
+        {
+            if (e.Button != MouseButtons.Left || e.X < Width - S(6)) return; Edge(true);
+            if (e.Clicks == 2) { app.Divide(0); app.Divided(); } else { grip = true; gripX = Width - e.X; }
+        }
+        protected override void OnMouseCaptureChanged(EventArgs e) { base.OnMouseCaptureChanged(e); if (!grip || Capture) return; grip = false; app.Divided(); }
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            if (grip) { if (e.X + gripX != Width) app.Divide(Math.Max(1, e.X + gripX)); return; }
+            bool on = e.X >= Width - S(6); Edge(on); if (!on) Over(Under(e.Location));
+        }
+        protected override void OnMouseLeave(EventArgs e) { if (grip) return; Edge(false); Over(-1); }
         protected override void OnMouseUp(MouseEventArgs e)
         {
+            if (grip) { grip = false; app.Divided(); return; } if (edge && e.Button == MouseButtons.Left) return;
             int i = Under(e.Location); if (i < 0) return; PetForm p = app.Pets[i];
             if (e.Button == MouseButtons.Left) p.OpenChat(); else if (e.Button == MouseButtons.Right) app.ShowMenu(p, Cursor.Position);
         }
@@ -116,7 +142,7 @@ namespace Meong
         protected override void OnPaint(PaintEventArgs e)
         {
             Graphics g = e.Graphics; Theme th = Theme.For(app.Cfg); g.Clear(th.Panel); g.SmoothingMode = SmoothingMode.AntiAlias;
-            using (Pen p = new Pen(th.Border)) g.DrawLine(p, Width - 1, 0, Width - 1, Height);
+            using (Pen p = new Pen(th.Border)) g.DrawLine(p, Width - 1, 0, Width - 1, Height); if (edge) using (SolidBrush b = new SolidBrush(th.Accent)) g.FillRectangle(b, Width - S(3), 0, S(3), Height);
             TextFormatFlags f = TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis;
             for (int i = 0; i < app.Pets.Count; i++)
             {

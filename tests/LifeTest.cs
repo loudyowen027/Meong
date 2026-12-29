@@ -25,7 +25,7 @@ static class LifeTest {
   static int Main(string[] a) {
     if (a.Length == 0) return Reborn(); dir = a[0]; if (a.Length < 3) return Relaunch(a);
     StreamWriter o = new StreamWriter(Path.Combine(dir, "log.txt")); o.AutoFlush = true; Console.SetOut(o);
-    Thread t = new Thread(delegate() { try { Application.ThreadException += delegate(object s, ThreadExceptionEventArgs e) { Console.WriteLine("FAIL " + e.Exception); Environment.Exit(99); }; /* otherwise a dialog nobody can see waits for a click */ if (Environment.GetEnvironmentVariable("MEONG_DIR") == null) throw new Exception("MEONG_DIR is not set"); if (a[1] == "memory") Memory(); else if (a[1] == "play") Play(); else if (a[1] == "pin") Pin(); else if (a[1] == "size") Sizing(); else if (a[1] == "window") Windowed(); else if (a[1] == "restart") Restart(); else if (a[1] == "card") Card(); else if (a[1] == "type") Type(); else if (a[1] == "pals") Pals(); else if (a[1] == "toys") Toys(); else if (a[1] == "family") Family(); else Ai(); if (File.Exists(Path.Combine(Config.Dir, "error.log")) && a[1] != "memory") { fails++; Console.WriteLine(File.ReadAllText(Path.Combine(Config.Dir, "error.log"))); } } catch (Exception e) { fails++; Console.WriteLine(e); } });
+    Thread t = new Thread(delegate() { try { Application.ThreadException += delegate(object s, ThreadExceptionEventArgs e) { Console.WriteLine("FAIL " + e.Exception); Environment.Exit(99); }; /* otherwise a dialog nobody can see waits for a click */ if (Environment.GetEnvironmentVariable("MEONG_DIR") == null) throw new Exception("MEONG_DIR is not set"); if (a[1] == "memory") Memory(); else if (a[1] == "play") Play(); else if (a[1] == "pin") Pin(); else if (a[1] == "size") Sizing(); else if (a[1] == "window") Windowed(); else if (a[1] == "strip") Strip(1); else if (a[1] == "strip5") Strip(5); else if (a[1] == "divider") Divider(); else if (a[1] == "restart") Restart(); else if (a[1] == "card") Card(); else if (a[1] == "type") Type(); else if (a[1] == "pals") Pals(); else if (a[1] == "toys") Toys(); else if (a[1] == "family") Family(); else Ai(); if (File.Exists(Path.Combine(Config.Dir, "error.log")) && a[1] != "memory") { fails++; Console.WriteLine(File.ReadAllText(Path.Combine(Config.Dir, "error.log"))); } } catch (Exception e) { fails++; Console.WriteLine(e); } });
     t.SetApartmentState(ApartmentState.STA); t.Start(); t.Join(); Console.WriteLine(fails == 0 ? "ALL PASS" : fails + " FAILED"); Environment.Exit(fails); return 0; }
 
   static void Memory() {
@@ -273,6 +273,56 @@ static class LifeTest {
     Do(F(c, "roam"), "OnClick", EventArgs.Empty); Pump(300, null); Check("paw: the cats roam again", app.Max == null && !c.Visible && app.Pets.TrueForAll(delegate(PetForm q) { return q.Visible && !q.Docked; }), null); p.OpenChat(); Check("and the chat still opens", c.Visible && c.Size == def, c.Bounds); app.Maximize(p); side = (Form)F(app, "side"); g = new Point(c.Left + 60, c.Top + 12); c.Grab(g); c.Drag(new Point(hx, hy)); c.Drag(new Point(hx, sb.Top)); c.Drop(); Check("dragged to the top: full", !app.Windowed && Joined(app, wa), c.Bounds);
     c.Grab(new Point(c.Left + 60, c.Top + 12)); c.Drag(new Point(hx, hy)); Other(app, c); Do(c, "ProcessCmdKey", new Message(), Keys.Escape); Check("esc: small chat, in front, no taskbar button", app.Max == null && c.Visible && c.Size == def && OnTop(c.Handle) && OnTop(p.Handle) && Taskbar.Shown == null && (Native.GetWindowLong(c.Handle, -20) & 0x40080) == 0x80, c.Bounds); c.Drop(); Pump(4000, delegate { return AllAre(app, "Sit"); }); Check("cats are out of the strip", app.Pets.TrueForAll(delegate(PetForm q) { return !q.Docked; }), null);
     app.HideCats(true); app.Maximize(p); c.Grab(new Point(c.Left + 60, c.Top + 12)); c.Drag(new Point(hx, hy)); c.Drag(new Point(sb.Left, hy)); c.Drop(); Check("without cats: half for the chat alone", c.Bounds == Rectangle.FromLTRB(wa.Left, wa.Top, hx, wa.Bottom), c.Bounds); app.Quit(); }
+  [DllImport("user32.dll", EntryPoint="GetWindow")] static extern IntPtr Next(IntPtr h, uint c);
+  /// <summary>Nothing of the big chat covers a cat: the strip is below all of them, and so is the chat where it touches one.</summary>
+  static bool Seen(App app) { IntPtr s = ((Form)F(app, "side")).Handle, c = app.Max.Chat.Handle; return app.Pets.TrueForAll(delegate(PetForm q) { if (!q.Visible) return false; bool a = false, b = !app.Max.Chat.Bounds.IntersectsWith(Real(q)); for (IntPtr h = Next(q.Handle, 2); h != IntPtr.Zero; h = Next(h, 2)) { a |= h == s; b |= h == c; } return a && b; }); }
+  /// <summary>Press and let go at an edge, through the resize loop of Windows itself. The mouse can't be moved on this desktop, see Size for that.</summary>
+  static void Press(IntPtr h, int edge, Point at, Action half)
+  {
+    int n = 0; IntPtr l = new IntPtr((at.Y << 16) | (at.X & 0xFFFF)); System.Windows.Forms.Timer t = new System.Windows.Forms.Timer(); t.Interval = 30;
+    t.Tick += delegate { n++; if (n < 4) PostMessage(h, 0x200, new IntPtr(1), l); else if (n == 5) half(); else if (n == 6) { PostMessage(h, 0x202, IntPtr.Zero, l); t.Stop(); } };
+    t.Start(); PostMessage(h, 0xA1, new IntPtr(edge), l); Pump(1500, delegate { return !t.Enabled; }); Pump(80, null); t.Dispose();
+  }
+  /// <summary>The messages Windows sends while an edge is dragged this far.</summary>
+  static void Size(IntPtr h, int edge, int dx, int dy, Action half)
+  {
+    int e = edge - 9; Native.RECT o; Native.GetWindowRect(h, out o); IntPtr mem = Marshal.AllocHGlobal(16); Native.SendMessage(h, 0x231, IntPtr.Zero, IntPtr.Zero);
+    for (int i = 1; i <= 6; i++)
+    {
+      Native.RECT r = o; if (e == 1 || e == 4 || e == 7) r.L += dx * i / 6; if (e == 2 || e == 5 || e == 8) r.R += dx * i / 6; if (e >= 3 && e <= 5) r.T += dy * i / 6; if (e >= 6) r.B += dy * i / 6;
+      Marshal.StructureToPtr(r, mem, false); Native.SendMessage(h, 0x214, new IntPtr(e), mem); r = (Native.RECT)Marshal.PtrToStructure(mem, typeof(Native.RECT)); Native.SetWindowPos(h, IntPtr.Zero, r.L, r.T, r.R - r.L, r.B - r.T, 0x14); Pump(20, null); half();
+    }
+    Marshal.FreeHGlobal(mem); Native.SendMessage(h, 0x232, IntPtr.Zero, IntPtr.Zero); Pump(20, null);
+  }
+  static void Mouse(IntPtr h, int m, int x, int y, int k) { Native.SendMessage(h, m, new IntPtr(k), new IntPtr((y << 16) | (x & 0xFFFF))); }
+  static void Pull(Form side, int by) { int x = side.Width - 2, y = side.Height / 2; Mouse(side.Handle, 0x200, x, y, 0); Mouse(side.Handle, 0x201, x, y, 1); for (int i = 1; i <= 4; i++) Mouse(side.Handle, 0x200, x + by * i / 4, y, 1); Mouse(side.Handle, 0x202, x + by, y, 0); }
+  static void Divider() {
+    L.En = false; Config cfg = new Config(); cfg.Scale = 3; string[] col = { "oren", "hitam", "putih" }; for (int i = 0; i < 3; i++) { CatCfg q = new CatCfg(); q.Folder = dir; q.Name = "K" + i; q.Color = col[i]; q.Stay = true; cfg.Cats.Add(q); }
+    App app = new App(cfg); PetForm p = app.Pets[0]; Pump(5000, delegate { return AllAre(app, "Sit"); }); p.OpenChat(); ChatForm c = p.Chat; app.Maximize(p); Pump(3000, delegate { return AllAre(app, "Sit"); }); Form side = (Form)F(app, "side"); string bad;
+    foreach (string z in new string[] { "full: ", "window: " }) {
+      Rectangle all = Rectangle.Union(side.Bounds, c.Bounds); int w = side.Width; Func<bool> good = delegate { return Joined(app, all) && InStrip(app) && Seen(app) && Fits(c, out bad); };
+      Pull(side, 80); Check(z + "wider", side.Width == w + 80 && good() && app.Max == p, side.Bounds + " " + c.Bounds); Check(z + "saved", Config.Load().StripW == (int)Math.Round((w + 80) / App.Dpi), Config.Load().StripW); Screen1(app, z.StartsWith("f") ? "d1-full" : "d3-window");
+      Pull(side, -2000); Check(z + "narrowest, cats still whole", side.Width == App.S(92) && good(), side.Bounds + " " + c.Bounds); if (z.StartsWith("f")) Screen1(app, "d2-narrow");
+      Pull(side, 5000); Check(z + "widest leaves room for the chat", c.Width == App.S(400) && good(), side.Bounds + " " + c.Bounds);
+      int x = side.Width - 2; Mouse(side.Handle, 0x203, x, 50, 1); Mouse(side.Handle, 0x202, x, 50, 0); Check(z + "double-click: default width", side.Width == w && cfg.StripW == 0 && good(), side.Bounds);
+      Pull(side, 60); if (z.StartsWith("f")) { c.FlipBig(); Pump(3000, delegate { return AllAre(app, "Sit"); }); Check("window keeps the width", app.Windowed && side.Width == w + 60, side.Bounds); Mouse(side.Handle, 0x203, side.Width - 2, 50, 1); Mouse(side.Handle, 0x202, side.Width - 2, 50, 0); } }
+    Mouse(side.Handle, 0x200, side.Width / 2, 30, 0); Mouse(side.Handle, 0x201, side.Width / 2, app.Pets[1].FeetY - side.Top, 1); Mouse(side.Handle, 0x202, side.Width / 2, app.Pets[1].FeetY - side.Top, 0); Check("a card can still be clicked", app.Max == app.Pets[1], null); app.Quit(); }
+  static void Strip(int sc) {
+    L.En = false; Config cfg = new Config(); cfg.Scale = sc; string[] col = { "oren", "hitam", "putih" }; for (int i = 0; i < 3; i++) { CatCfg q = new CatCfg(); q.Folder = dir; q.Name = "K" + i; q.Color = col[i]; q.Stay = true; cfg.Cats.Add(q); }
+    App app = new App(cfg); PetForm p = app.Pets[0]; Pump(5000, delegate { return AllAre(app, "Sit"); }); p.OpenChat(); ChatForm c = p.Chat; app.Maximize(p); c.FlipBig(); Pump(3000, delegate { return AllAre(app, "Sit"); }); Form side = (Form)F(app, "side");
+    Check("cats seen in the window", app.Windowed && Seen(app) && InStrip(app), null); Rectangle mid = new Rectangle(200, 130, 850, 440);
+    foreach (Form w in new Form[] { side, c }) foreach (int e in w == side ? new int[] { 12, 15, 10, 13, 16 } : new int[] { 12, 15, 11, 14, 17 })
+    {
+      string n = "x" + sc + (w == side ? " strip" : " chat") + " edge " + e; app.Stretch(mid); c.Place(); app.Stretched(); foreach (PetForm q in app.Pets) q.Front(); bool ok = true; string where = ""; Rectangle s = w.Bounds;
+      Press(w.Handle, e, new Point(e == 12 || e == 15 ? s.Left + s.Width / 2 : w == side ? s.Left + 1 : s.Right - 2, e == 12 || e == 13 || e == 14 ? s.Top + 1 : e == 10 || e == 11 ? s.Top + s.Height / 2 : s.Bottom - 2), delegate { ok = Seen(app); }); Check(n + " held: cats seen", ok, null); Check(n + " let go: cats seen", Seen(app), null);
+      foreach (int k in new int[] { -120, 120 })
+      {
+        app.Stretch(mid); c.Place(); app.Stretched(); s = Rectangle.Union(side.Bounds, c.Bounds); ok = true;
+        Size(w.Handle, e, k, k, delegate { if (ok && !(Seen(app) && InStrip(app) && side.Right == c.Left)) { ok = false; where = side.Bounds + " " + c.Bounds; } });
+        Check(n + " " + k + ": cats seen all the way", ok, where); Check(n + " " + k + ": resized and whole", Rectangle.Union(side.Bounds, c.Bounds) != s && Seen(app) && InStrip(app) && side.Right == c.Left, s + " " + side.Bounds + c.Bounds);
+      }
+    }
+    app.Quit(); }
   static void Pin() {
     Config cfg = new Config(); cfg.Scale = 2; CatCfg k = new CatCfg(); k.Folder = dir; cfg.Cats.Add(k); App app = new App(cfg); PetForm p = app.Pets[0]; Pump(5000, delegate { return St(p) == "Sit"; });
     p.OpenChat(); ChatForm c = p.Chat; Shot(c, "pin-off"); Point at = c.Location; c.Grab(new Point(c.Left + 20, c.Top + 10)); c.Drag(new Point(c.Left - 200, c.Top - 100)); Check("not pinned: title bar does not move it", c.Location == at, c.Location);

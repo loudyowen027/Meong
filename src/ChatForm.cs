@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Windows.Forms;
@@ -234,6 +235,11 @@ namespace Meong
         protected override void WndProc(ref Message m)
         {
             if (m.Msg == 0x84 && low != null) { int v = unchecked((int)m.LParam.ToInt64()), e = EdgeAt(new Point((short)v, (short)(v >> 16))); if (e != 0) { m.Result = new IntPtr(e); return; } }
+            if (m.Msg == 0x214 && Big && app.Strip) // the strip can get wider or narrower with the height: the chat starts where it ends, never over the cats
+            {
+                Native.RECT r = (Native.RECT)Marshal.PtrToStructure(m.LParam, typeof(Native.RECT)); app.StretchChat(r.ToRect()); r.L = app.Room.Left; r.R = Math.Max(r.R, r.L + S(MinW));
+                Marshal.StructureToPtr(r, m.LParam, false); m.Result = new IntPtr(1); return;
+            }
             base.WndProc(ref m);
             if (m.Msg == 5 && Big) { if (m.WParam.ToInt64() == 1) app.Park(); else if (app.Parked) BeginInvoke(new Action(app.Unpark)); } // minimized, and back
         }

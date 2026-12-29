@@ -151,18 +151,26 @@ namespace Meong
         public void Stretch(Rectangle r) { side.At = Snap.Free; side.Area = r; if (side.Visible) side.Lay(true); }
         public void StretchChat(Rectangle c) { if (Windowed) Stretch(Rectangle.FromLTRB(side.Visible ? side.Area.Left : c.Left, c.Top, c.Right, c.Bottom)); }
         public void Stretched() { if (!Windowed) return; if (side.At == Snap.Free) { side.Wa = Screen.FromRectangle(side.Area).WorkingArea; side.Settle(side.Area); free = side.Area.Size; } Settled(true); }
+        /// <summary>The line between strip and chat is being dragged, in the full screen or a window; 0 = back to the default width.</summary>
+        public void Divide(int w)
+        {
+            if (Max == null) return; Cfg.StripW = w == 0 ? 0 : (int)Math.Round(Math.Max(S(Side.MinStrip), Math.Min(side.Area.Width - S(ChatForm.MinW), w)) / Dpi);
+            side.Lay(true); Max.Chat.Place();
+        }
+        public void Divided() { Cfg.Save(); if (Max == null) return; side.Settle(side.Area); Settled(true); }
         public const uint Still = 0x213; // no move, size or activation, and not the hidden owner WinForms gives the chat: with it, a chat that was behind does not get on top again
         /// <summary>Like any other window it goes behind the app the user switched to.</summary>
         void Behind(IntPtr h)
         {
             if (under) return; under = true; List<IntPtr> all = new List<IntPtr>(); if (side.Visible) all.Add(side.Handle); all.Add(Max.Chat.Handle); foreach (PetForm q in Pets) all.Add(q.Handle);
             bool top = (Native.GetWindowLong(h, -20) & 8) != 0; // such as the taskbar: right behind it would still be on top of everything
-            foreach (IntPtr w in all) { Native.SetWindowPos(w, new IntPtr(-2), 0, 0, 0, 0, Still); if (!top) Native.SetWindowPos(w, h, 0, 0, 0, 0, Still); }
+            foreach (IntPtr w in all) { Under(w, new IntPtr(-2)); if (!top) Under(w, h); }
         }
+        void Under(IntPtr w, IntPtr after) { if (side.Visible && w == side.Handle) side.Stack(after); else Native.SetWindowPos(w, after, 0, 0, 0, 0, Still); }
         public void Front()
         {
             if (!under) return; under = false; IntPtr top = new IntPtr(-1);
-            if (side != null) Native.SetWindowPos(side.Handle, top, 0, 0, 0, 0, Still); foreach (PetForm q in Pets) q.Front();
+            if (side != null) side.Stack(top); foreach (PetForm q in Pets) q.Front();
         }
         /// <summary>Everything back to normal: the chat to its own size and place, the cats to where they were.</summary>
         public void Restore()
