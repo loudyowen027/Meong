@@ -144,9 +144,11 @@ namespace Meong
         /// <summary>The keyboard goes to the settings when they are open, otherwise to the message box.</summary>
         void Take() { if (status != null) status.Take(); else input.Focus(); }
 
-        protected override CreateParams CreateParams { get { CreateParams p = base.CreateParams; p.ExStyle |= 0x80; p.ClassStyle |= 0x20000; return p; } }
+        protected override CreateParams CreateParams { get { CreateParams p = base.CreateParams; p.ExStyle |= asApp ? 0x40000 : 0x80; p.ClassStyle |= 0x20000; return p; } }
         protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); Corners(); }
-        void Corners() { int round = Big ? 1 : 2; Native.DwmSetWindowAttribute(Handle, 33, ref round, 4); }
+        bool asApp; /// <summary>The taskbar only takes app windows, not tool windows.</summary>
+        public void AsApp(bool on) { asApp = on; if (IsHandleCreated) UpdateStyles(); }
+        void Corners() { int round = Big ? 1 : 2; if (Big && Icon != app.Face) Icon = app.Face; Native.DwmSetWindowAttribute(Handle, 33, ref round, 4); }
         protected override void OnDeactivate(EventArgs e) { base.OnDeactivate(e); if (!closing && !Asking && !Pinned && app.Max == null) Hide(); } // filling the screen: see App.Yield; while switching cats Maximize hides the old chat, hiding it here could hand the focus to another app
         protected override void OnFormClosing(FormClosingEventArgs e) { if (!closing && e.CloseReason == CloseReason.UserClosing) { e.Cancel = true; Hide(); } base.OnFormClosing(e); }
         protected override void OnVisibleChanged(EventArgs e) { base.OnVisibleChanged(e); if (!Visible && status != null) status.Close(); if (!Visible && Big) app.Restore(); app.Wake(); }
@@ -167,7 +169,7 @@ namespace Meong
         }
 
         // ---------------------------------------------------------------- size
-        const int DefW = 400, DefH = 460, MinW = 400, MinH = 300; bool sizing;
+        const int DefW = 400, DefH = 460; public const int MinW = 400, MinH = 300; bool sizing;
         public bool Big { get { return app.Max == pet; } }
         public bool Custom { get { return pet.Cfg.ChatW > 0; } }
         /// <summary>Inside of the thin border.</summary>
@@ -176,7 +178,7 @@ namespace Meong
         public Screen Area { get { return Visible ? Screen.FromRectangle(Bounds) : Pinned ? Screen.FromPoint(new Point(pet.Cfg.PinX, pet.Cfg.PinY)) : pet.Off ? Screen.PrimaryScreen : Screen.FromPoint(new Point(pet.Nest.X, pet.Nest.Y - 5)); } }
         /// <summary>The size of this chat, never larger than the screen.</summary>
         Size Fitting(Rectangle wa) { CatCfg k = pet.Cfg; return new Size(Math.Min(wa.Width - S(8), S(Custom ? Math.Max(MinW, k.ChatW) : DefW)), Math.Min(wa.Height - S(8), S(Custom ? Math.Max(MinH, k.ChatH) : DefH))); }
-        public void FlipBig() { if (Big) app.Restore(); else app.Maximize(pet); }
+        public void FlipBig() { if (Big && !app.Windowed) app.Restore(); else app.Fill(pet); }
         public void DefaultSize() { pet.Cfg.ChatW = pet.Cfg.ChatH = 0; app.Cfg.Save(); if (Big) app.Restore(); else Resized(); }
         /// <summary>Another chat takes over the screen.</summary>
         public void Shrink() { if (!Pinned) Hide(); Resized(); }
@@ -184,7 +186,7 @@ namespace Meong
         public void Resized() { if (closing || IsDisposed) return; Corners(); SizeLook(); Place(); Fit(); ToEnd(); }
         void SizeLook()
         {
-            big.Text = Big ? "\uE923" : "\uE922"; Tip(big, Big ? L.T("Back to the small chat (F11)", "Balik ke chat kecil (F11)") : L.T("Fill the screen, cats on the left (F11)", "Satu layar penuh, kucing di kiri (F11)"));
+            bool all = Big && !app.Windowed; big.Text = all ? "\uE923" : "\uE922"; Tip(big, all ? L.T("Back to the small chat (F11)", "Balik ke chat kecil (F11)") : L.T("Fill the screen, cats on the left (F11)", "Satu layar penuh, kucing di kiri (F11)"));
             low.Visible = Big; norm.Visible = Custom && !Big; Heads();
         }
         void Heads()
@@ -197,18 +199,19 @@ namespace Meong
         void Fit()
         {
             if (low == null || foot.Width == 0) return;
-            int w = Inner.Width, col = Math.Min(w, S(920)), m = (w - col) / 2, tall = Big ? S(50) : 0; Heads();
+            int w = Inner.Width, col = Math.Min(w, S(920)), m = (w - col) / 2, tall = Big && Inner.Height >= S(500) ? S(50) : 0; Heads();
             wall.Padding = new Padding(m + S(12), S(8), m + S(4), S(4)); shots.Inset = m; shots.Invalidate();
             foot.Height = S(84) + tall; box.SetBounds(m + S(10), S(9), col - S(98), S(50) + tall); input.SetBounds(S(8), S(6), box.Width - S(14), S(40) + tall);
             send.SetBounds(m + col - S(80), S(9), S(70), S(50) + tall); hint.SetBounds(m + S(10), S(63) + tall, col - S(18), S(16));
             permTitle.SetBounds(m + S(12), S(8), col - S(22), S(20)); permBox.SetBounds(m + S(12), S(32), col - S(22), S(94));
             all.Left = m + S(12); yes.Left = m + col - S(100); no.Left = yes.Left - S(98);
         }
-        protected override void OnResize(EventArgs e) { base.OnResize(e); Fit(); }
+        protected override void OnResize(EventArgs e) { base.OnResize(e); Fit(); if (sizing && Big) app.StretchChat(Bounds); }
+        protected override void OnActivated(EventArgs e) { base.OnActivated(e); if (Big) app.Front(); }
         protected override void OnResizeBegin(EventArgs e) { base.OnResizeBegin(e); sizing = true; }
         protected override void OnResizeEnd(EventArgs e)
         {
-            base.OnResizeEnd(e); if (!sizing) return; sizing = false; if (Big) return;
+            base.OnResizeEnd(e); if (!sizing) return; sizing = false; if (Big) { app.Stretched(); return; }
             CatCfg k = pet.Cfg; if (Size != Fitting(Screen.FromRectangle(Bounds).WorkingArea)) { k.ChatW = (int)Math.Round(Width / App.Dpi); k.ChatH = (int)Math.Round(Height / App.Dpi); }
             if (Pinned) { k.PinX = Left; k.PinY = Top; } app.Cfg.Save(); Resized();
         }
@@ -216,8 +219,8 @@ namespace Meong
         /// <summary>Which edge or corner is at this spot of the screen, as Windows numbers them; 0 = none.</summary>
         int EdgeAt(Point p)
         {
-            if (Big) return 0; int e = S(5), c = S(14); Rectangle b = Bounds; if (!b.Contains(p)) return 0;
-            int l = p.X - b.Left, r = b.Right - 1 - p.X, t = p.Y - b.Top, d = b.Bottom - 1 - p.Y; if (Math.Min(Math.Min(l, r), Math.Min(t, d)) >= e) return 0;
+            if (Big && !app.Windowed) return 0; int e = S(5), c = S(14); Rectangle b = Bounds; if (!b.Contains(p)) return 0;
+            int l = Big && app.Strip ? 9999 : p.X - b.Left, r = b.Right - 1 - p.X, t = p.Y - b.Top, d = b.Bottom - 1 - p.Y; if (Math.Min(Math.Min(l, r), Math.Min(t, d)) >= e) return 0;
             bool L0 = l < c, R0 = r < c, T0 = t < c, B0 = d < c;
             if (T0 && L0) return 13; if (T0 && R0) return 14; if (B0 && L0) return 16; if (B0 && R0) return 17;
             return l < e ? 10 : r < e ? 11 : t < e ? 12 : 15;
@@ -247,7 +250,7 @@ namespace Meong
         /// <summary>Pinned: the chat stays where it is, on top, while the user works in other apps. Unpinned: it goes back to the cat.</summary>
         public void SetPin(bool on)
         {
-            if (on == Pinned) return; if (Big) app.Restore();
+            if (on == Pinned) return; if (Big && !app.Windowed) app.Restore();
             if (on && !Visible) pet.OpenChat();
             pet.Cfg.Pin = on; pet.Cfg.PinX = Left; pet.Cfg.PinY = Top; app.Cfg.Save(); dragging = false; PinLook(); Place();
             if (Visible) { Activate(); Take(); }
@@ -258,15 +261,15 @@ namespace Meong
             pin.Text = Pinned ? "\uE840" : "\uE718"; pin.ForeColor = Pinned ? th.Accent : th.Text; pin.BackColor = Pinned ? th.Border : th.Panel;
             foreach (Control c in new Control[] { head, title, sub }) c.Cursor = Pinned ? Cursors.SizeAll : Cursors.Default;
         }
-        // a pinned chat is moved by its title bar
+        // a pinned chat is moved by its title bar, and so is a big one
         public void Movable(Control c)
         {
             c.MouseDown += delegate(object s, MouseEventArgs e) { if (e.Button == MouseButtons.Left) Grab(Cursor.Position); };
-            c.MouseMove += delegate { Drag(Cursor.Position); }; c.MouseUp += delegate { Drop(); };
+            c.MouseMove += delegate { if (MouseButtons == MouseButtons.None) Drop(); else Drag(Cursor.Position); }; c.MouseUp += delegate { Drop(); };
         }
-        public void Grab(Point at) { if (!Pinned || Big) return; dragging = true; grab = new Size(at.X - Left, at.Y - Top); }
-        public void Drag(Point at) { if (!dragging || Big) return; Location = Inside(at - grab); pet.Cfg.PinX = Left; pet.Cfg.PinY = Top; }
-        public void Drop() { if (!dragging) return; dragging = false; app.Cfg.Save(); }
+        public void Grab(Point at) { if (Big) { app.Grab(at); return; } if (!Pinned) return; dragging = true; grab = new Size(at.X - Left, at.Y - Top); }
+        public void Drag(Point at) { if (Big) { app.Drag(at); return; } if (!dragging) return; Location = Inside(at - grab); pet.Cfg.PinX = Left; pet.Cfg.PinY = Top; }
+        public void Drop() { if (Big) app.Drop(); if (!dragging) return; dragging = false; app.Cfg.Save(); }
         /// <summary>The nearest spot where the whole chat is on a screen, also after a monitor was unplugged.</summary>
         Point Inside(Point p)
         {
@@ -413,10 +416,10 @@ namespace Meong
 
         List<Choice> Sizes()
         {
-            List<Choice> l = new List<Choice>(new Choice[] { new Choice("full", L.T("full", "penuh"), L.T("Fills the screen, the cats sit on the left (F11)", "Satu layar, kucing pindah ke kiri (F11)"), Big), new Choice("default", L.T("default", "bawaan"), L.T("The size it came with", "Ukuran awal"), !Big && !Custom) });
+            List<Choice> l = new List<Choice>(new Choice[] { new Choice("full", L.T("full", "penuh"), L.T("Fills the screen, the cats sit on the left (F11)", "Satu layar, kucing pindah ke kiri (F11)"), Big && !app.Windowed), new Choice("default", L.T("default", "bawaan"), L.T("The size it came with", "Ukuran awal"), !Big && !Custom) });
             if (Custom) l.Add(new Choice("own", L.T("own", "sendiri"), L.T("The size you gave it", "Ukuran yang lo atur"), !Big)); l[0].Find = "full\npenuh\nmax"; l[1].Find = "default\nbawaan"; return l;
         }
-        void SetSize(string v) { app.Ui.Post(delegate { if (closing) return; if (v == "full") app.Maximize(pet); else if (v == "default") DefaultSize(); else app.Restore(); }, null); }
+        void SetSize(string v) { app.Ui.Post(delegate { if (closing) return; if (v == "full") app.Fill(pet); else if (v == "default") DefaultSize(); else app.Restore(); }, null); }
         public static List<Choice> Langs() { return new List<Choice>(new Choice[] { new Choice("en", "English", "", L.En), new Choice("id", "Bahasa Indonesia", "", !L.En) }); }
         public List<Choice> Models(bool old)
         {

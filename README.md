@@ -21,6 +21,7 @@ Meong needs 64-bit Windows 10 or 11 and at least one AI CLI, installed and logge
 
 - **Chat**: click a cat to open or close the chat, Esc to close it. Work goes on in the background. Pin the chat to keep it above other apps
 - **Chat size**: drag the edges, each cat keeps its own size, and one button brings back the default. Maximize (F11) fills the screen: all cats jump into a strip on the left that shows who is working and who is idle. Going back puts everything where it was
+- **Chat as a window**: drag the maximized chat by its top, like any app. Let go at the left or right edge of the screen for half of it, in a corner for a quarter, at the top for all of it. Its edges can be dragged, it goes behind the app you switch to, and it has a taskbar button
 - **Images**: paste a screenshot, drop a file on the cat or the chat, or use `/image`
 - **Up to 5 cats**, each with its own name, color, AI, folder and memory. They play, groom and nap together
 - **Care**: feed, pet and play with a ball or a feather wand

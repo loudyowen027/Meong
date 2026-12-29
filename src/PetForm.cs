@@ -57,7 +57,7 @@ namespace Meong
         static int Floor(int px, int py) { return Screen.FromPoint(new Point(px, py - 5)).WorkingArea.Bottom; }
 
         /// <summary>Jumps to a place in the strip, or to another one when it already is there.</summary>
-        public void Dock(int sx, int sy, int sc, int delay)
+        public void Dock(int sx, int sy, int sc, int delay, bool atOnce)
         {
             if (gone) return; bool was = docked;
             if (!docked)
@@ -65,11 +65,20 @@ namespace Meong
                 Leave(); down = moved = false; Capture = false; bool air = st == St.Fall || st == St.Drag;
                 home = st == St.Jump ? jumpTo : air ? IntPtr.Zero : plat; homeX = st == St.Jump ? goal : x; homeY = home != IntPtr.Zero ? platR.Top : Floor((int)homeX, (int)y); docked = true;
             }
-            if (!was || dockSc != sc) { dockSc = sc; DropFrames(); }
+            if (!was || dockSc != sc) { dockSc = sc; DropFrames(); if (was && atOnce) { Shift(sx, sy); return; } }
             else if (st == St.Jump ? (int)goal == sx && platR.Top == sy : (int)x == sx && (int)y == sy) return;
+            if (was && atOnce) { Shift(sx, sy); return; }
             if (hiddenFs || Off) { plat = IntPtr.Zero; x = sx; y = sy; Go(St.Sit); SetHidden(false); return; }
             JumpTo(IntPtr.Zero, new Rectangle(sx, sy, 1, 1), sx); stateAt += delay; app.Wake();
         }
+        /// <summary>The strip moves and the cat with it, whatever it is doing.</summary>
+        void Shift(int sx, int sy)
+        {
+            bool air = st == St.Jump; int dx = sx - (int)(air ? goal : x), dy = sy - (int)(air ? platR.Top : y);
+            x += dx; y += dy; if (air) { goal += dx; jx += dx; jy += dy; platR.Offset(dx, dy); }
+            bowlX += dx; if (bowl != null) bowl.At(bowlX, y); if (!hiddenFs && !Off) Render(app.Now, false);
+        }
+        public void Front() { IntPtr top = new IntPtr(-1); if (chat != null && chat.IsHandleCreated) Native.SetWindowPos(chat.Handle, top, 0, 0, 0, 0, App.Still); Native.SetWindowPos(Handle, top, 0, 0, 0, 0, App.Still); }
         /// <summary>Jumps back to where it was, or to the floor there when that window is gone.</summary>
         public void Undock(int delay)
         {
@@ -172,7 +181,7 @@ namespace Meong
         public void SetHidden(bool h)
         {
             if (h == hiddenFs || gone) return;
-            hiddenFs = h; if (h) { DropBowl(); Leave(); if (st == St.Fetch || st == St.Eat) Go(St.Sit); if (chat != null && !Cfg.Pin) chat.Hide(); Hide(); } else { shown = -1; Appear(); }
+            hiddenFs = h; if (h) { DropBowl(); Leave(); if (st == St.Fetch || st == St.Eat) Go(St.Sit); if (chat != null && !Cfg.Pin && !(app.Max == this && app.Windowed)) chat.Hide(); Hide(); } else { shown = -1; Appear(); }
         }
 
         // ---------------------------------------------------------------- behaviour

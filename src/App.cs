@@ -87,27 +87,77 @@ namespace Meong
             if (was == null)
             {
                 StowBall(); StowWand(); side = new Side(this, p.Chat.Area.WorkingArea);
-                if (!Cfg.HideCats) { side.Show(); side.Lay(); foreach (PetForm q in Pets) Native.SetWindowPos(q.Handle, new IntPtr(-1), 0, 0, 0, 0, 0x13); }
+                if (!Cfg.HideCats) { side.Show(); side.Lay(false); foreach (PetForm q in Pets) Native.SetWindowPos(q.Handle, new IntPtr(-1), 0, 0, 0, 0, 0x13); }
             }
-            p.OpenChat(); if (was != null) { was.Chat.Shrink(); switched = Now; } Wake();
+            p.OpenChat(); Front(); if (was != null) { was.Chat.Shrink(); switched = Now; } Tab(); Wake();
+        }
+        /// <summary>Fills the screen, also when the big chat was made a window.</summary>
+        public void Fill(PetForm p) { Maximize(p); if (!Windowed) return; side.Put(Snap.Full, side.Wa); Settled(false); }
+
+        // ---- the big chat as a window: dragged by its title bar, let go at an edge of the screen it takes half or a quarter of it
+        public bool Windowed { get { return Max != null && side.At != Snap.Full; } }
+        public bool Strip { get { return Max != null && side.Visible; } }
+        bool held, moving, under; Point heldAt; double heldX; int heldY; Snap aim = Snap.Free; Ghost ghost; Size free; // free: the size it had as a window
+        void Settled(bool atOnce) { if (side.Visible) side.Lay(atOnce); Max.Chat.Resized(); Tab(); Wake(); }
+        void Tab() { Taskbar.Show(Windowed ? Max.Chat : null); }
+        public void Grab(Point at) { held = Max != null; moving = false; aim = Snap.Free; heldAt = at; }
+        public void Drag(Point at)
+        {
+            if (!held || Max == null) return; Rectangle wa = Screen.FromPoint(at).WorkingArea;
+            if (!moving)
+            {
+                if (Math.Abs(at.X - heldAt.X) < S(6) && Math.Abs(at.Y - heldAt.Y) < S(6)) return;
+                Rectangle c = Max.Chat.Bounds; heldX = (heldAt.X - c.Left) / (double)c.Width; heldY = heldAt.Y - c.Top; moving = true;
+            }
+            Size was = side.Area.Size, z = side.At == Snap.Free ? was : free.IsEmpty ? new Size(wa.Width * 65 / 100, wa.Height * 75 / 100) : free; bool loose = side.At != Snap.Free;
+            side.At = Snap.Free; side.Wa = wa; side.Settle(new Rectangle(side.Area.Location, z)); z = side.Area.Size; // first the size, the place follows from it
+            side.Settle(new Rectangle(at.X - side.Strip - (int)(heldX * (z.Width - side.Strip)), at.Y - heldY, z.Width, z.Height));
+            if (loose || z != was) Settled(true); else { if (side.Visible) side.Lay(true); Max.Chat.Place(); }
+            aim = Side.Aim(at, Screen.FromPoint(at).Bounds);
+            if (aim == Snap.Free) Unghost(); else { if (ghost == null) ghost = new Ghost(Theme.For(Cfg).Accent); ghost.At(Side.Slot(aim, wa), side.Visible ? side.Handle : Max.Chat.Handle); }
+        }
+        public void Drop()
+        {
+            Unghost(); if (!held) return; held = false; if (!moving || Max == null) return; moving = false;
+            if (aim != Snap.Free) { side.Put(aim, side.Wa); Settled(false); }
+        }
+        void Unghost() { if (ghost == null) return; ghost.Close(); ghost.Dispose(); ghost = null; }
+        /// <summary>One of its edges is being dragged.</summary>
+        public void Stretch(Rectangle r) { side.At = Snap.Free; side.Area = r; if (side.Visible) side.Lay(true); }
+        public void StretchChat(Rectangle c) { if (Windowed) Stretch(Rectangle.FromLTRB(side.Visible ? side.Area.Left : c.Left, c.Top, c.Right, c.Bottom)); }
+        public void Stretched() { if (!Windowed) return; if (side.At == Snap.Free) { side.Wa = Screen.FromRectangle(side.Area).WorkingArea; side.Settle(side.Area); free = side.Area.Size; } Settled(true); }
+        public const uint Still = 0x213; // no move, size or activation, and not the hidden owner WinForms gives the chat: with it, a chat that was behind does not get on top again
+        /// <summary>Like any other window it goes behind the app the user switched to.</summary>
+        void Behind(IntPtr h)
+        {
+            if (under) return; under = true; List<IntPtr> all = new List<IntPtr>(); if (side.Visible) all.Add(side.Handle); all.Add(Max.Chat.Handle); foreach (PetForm q in Pets) all.Add(q.Handle);
+            bool top = (Native.GetWindowLong(h, -20) & 8) != 0; // such as the taskbar: right behind it would still be on top of everything
+            foreach (IntPtr w in all) { Native.SetWindowPos(w, new IntPtr(-2), 0, 0, 0, 0, Still); if (!top) Native.SetWindowPos(w, h, 0, 0, 0, 0, Still); }
+        }
+        public void Front()
+        {
+            if (!under) return; under = false; IntPtr top = new IntPtr(-1);
+            if (side != null) Native.SetWindowPos(side.Handle, top, 0, 0, 0, 0, Still); foreach (PetForm q in Pets) q.Front();
         }
         /// <summary>Everything back to normal: the chat to its own size and place, the cats to where they were.</summary>
         public void Restore()
         {
-            if (Max == null) return;
+            if (Max == null) return; Front(); Unghost(); held = false; Taskbar.Show(null);
             PetForm p = Max; Side s = side; Max = null; side = null; s.Hide(); Ui.Post(delegate { s.Dispose(); }, null); // not now: one of its cards may be what was clicked
             int i = 0; foreach (PetForm q in Pets) q.Undock(90 * i++);
             p.Chat.Resized(); Wake();
         }
-        void Relay() { if (Max == null) return; if (side.Visible) side.Lay(); Max.Chat.Place(); }
-        /// <summary>Another app came to the front. On the same screen the big chat makes room for it, on another screen both can be used.</summary>
+        void Relay() { if (Max == null) return; side.Put(side.At, side.Wa); if (side.Visible) side.Lay(false); Max.Chat.Place(); }
+        /// <summary>Another app came to the front. On the same screen a chat that fills it makes room, on another screen both can be used. A window just goes behind it, unless it is pinned.</summary>
         void Yield(IntPtr h)
         {
             if (Now - switched < 500 && Native.GetForegroundWindow() != h) return; // it only had the focus for a moment while another cat's chat took over
-            Native.RECT r; if (Max.Chat.Asking || Native.GetWindowRect(h, out r) && !r.ToRect().IsEmpty && Screen.FromRectangle(r.ToRect()).WorkingArea != side.Area) return;
+            if (Windowed) { if (!Max.Cfg.Pin && !Max.Chat.Asking) Behind(h); return; }
+            Native.RECT r; if (Max.Chat.Asking || Native.GetWindowRect(h, out r) && !r.ToRect().IsEmpty && Screen.FromRectangle(r.ToRect()).WorkingArea != side.Wa) return;
             if (Max.Cfg.Pin) Restore(); else Max.Chat.Hide();
         }
 
+        Icon face; public Icon Face { get { return face ?? (face = CatIcon()); } }
         static Icon CatIcon()
         {
             Palette p = Palette.Get("oren");
@@ -285,7 +335,7 @@ namespace Meong
             }
             if (Max != null)
             {
-                if (fs && Screen.FromRectangle(side.Area).WorkingArea != side.Area) { side.Area = Screen.FromRectangle(side.Area).WorkingArea; Relay(); } // taskbar or resolution changed
+                if (fs && !held && !Array.Exists(Screen.AllScreens, delegate(Screen s) { return s.WorkingArea == side.Wa; })) { side.Wa = Screen.FromRectangle(side.Area).WorkingArea; Relay(); } // taskbar or resolution changed
                 if (side.Visible) next = Math.Min(next, side.Step());
             }
             if (Ball != null)
