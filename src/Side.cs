@@ -79,7 +79,7 @@ namespace Meong
         /// <summary>Cats are drawn smaller here when they would not all fit below each other, and then sit in more than one column.</summary>
         void Measure()
         {
-            int n = Math.Max(1, app.Pets.Count); scale = app.Cfg.Scale; cols = 1;
+            int n = Math.Max(1, app.Pets.Count); scale = Math.Min(5, app.Cfg.Scale); cols = 1; // larger would leave too little for the chat
             while (scale > 1 && n * (Canvas.H * scale + S(Text1 + Gap)) + S(Gap) > Area.Height) scale--;
             card = Canvas.H * scale + S(Text1); while (cols < n && (n + cols - 1) / cols * (card + S(Gap)) + S(Gap) > Area.Height) cols++;
             Bounds = new Rectangle(Area.Left, Area.Top, cols == 1 ? WidthFor(scale) : S(13) + cols * Math.Max(S(76), Canvas.W * scale + S(8)), Area.Height);

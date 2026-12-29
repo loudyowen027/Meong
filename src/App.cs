@@ -80,8 +80,21 @@ namespace Meong
         public PetForm Max; Side side; long switched = -1000;
         /// <summary>What is left for the chat. Without cats on screen there is no strip either.</summary>
         public Rectangle Room { get { return side.Visible ? side.Room : side.Area; } }
+        public bool Parked; // the big chat is minimized to the taskbar, and the cats with it
+        public void Park()
+        {
+            if (Max == null || Parked) return; Parked = true; held = moving = false; Unghost();
+            side.Hide(); foreach (PetForm q in Pets) q.Park(true);
+        }
+        public void Unpark()
+        {
+            if (!Parked || Max == null) return; Max.Chat.Unfold(); Parked = false; switched = Now;
+            if (!Cfg.HideCats) side.Show(); foreach (PetForm q in Pets) q.Park(false);
+            under = true; Front(); Settled(true);
+        }
         public void Maximize(PetForm p)
         {
+            Unpark();
             if (Max == p) { p.OpenChat(); return; }
             PetForm was = Max; Max = p;
             if (was == null)
@@ -92,14 +105,26 @@ namespace Meong
             p.OpenChat(); Front(); if (was != null) { was.Chat.Shrink(); switched = Now; } Tab(); Wake();
         }
         /// <summary>Fills the screen, also when the big chat was made a window.</summary>
-        public void Fill(PetForm p) { Maximize(p); if (!Windowed) return; side.Put(Snap.Full, side.Wa); Settled(false); }
+        public void Fill(PetForm p) { Maximize(p); if (!Windowed) return; loose = side.At == Snap.Free ? side.Area : Rectangle.Empty; side.Put(Snap.Full, side.Wa); Settled(false); }
+        Rectangle loose; // the place it had as a window
+        /// <summary>From the full screen to a loose window: its last place, or the middle of the screen.</summary>
+        public void Unfill()
+        {
+            if (Max == null || Windowed) return; Rectangle wa = side.Wa, r = loose;
+            if (r.IsEmpty || !wa.Contains(new Point(r.X + r.Width / 2, r.Y + S(20))))
+            {
+                Size z = free.IsEmpty ? new Size(wa.Width * 65 / 100, wa.Height * 75 / 100) : free;
+                r = new Rectangle(wa.X + (wa.Width - z.Width) / 2, wa.Y + (wa.Height - z.Height) / 2, z.Width, z.Height);
+            }
+            side.At = Snap.Free; side.Settle(r); Settled(false);
+        }
 
         // ---- the big chat as a window: dragged by its title bar, let go at an edge of the screen it takes half or a quarter of it
         public bool Windowed { get { return Max != null && side.At != Snap.Full; } }
         public bool Strip { get { return Max != null && side.Visible; } }
         bool held, moving, under; Point heldAt; double heldX; int heldY; Snap aim = Snap.Free; Ghost ghost; Size free; // free: the size it had as a window
         void Settled(bool atOnce) { if (side.Visible) side.Lay(atOnce); Max.Chat.Resized(); Tab(); Wake(); }
-        void Tab() { Taskbar.Show(Windowed ? Max.Chat : null); }
+        void Tab() { Taskbar.Show(Max != null ? Max.Chat : null); }
         public void Grab(Point at) { held = Max != null; moving = false; aim = Snap.Free; heldAt = at; }
         public void Drag(Point at)
         {
@@ -143,7 +168,8 @@ namespace Meong
         public void Restore()
         {
             if (Max == null) return; Front(); Unghost(); held = false; Taskbar.Show(null);
-            PetForm p = Max; Side s = side; Max = null; side = null; s.Hide(); Ui.Post(delegate { s.Dispose(); }, null); // not now: one of its cards may be what was clicked
+            PetForm p = Max; Side s = side; bool parked = Parked; Parked = false; Max = null; side = null; s.Hide(); Ui.Post(delegate { s.Dispose(); }, null); // not now: one of its cards may be what was clicked
+            if (parked) { p.Chat.FoldAway(); foreach (PetForm q in Pets) q.Park(false); }
             int i = 0; foreach (PetForm q in Pets) q.Undock(90 * i++);
             p.Chat.Resized(); Wake();
         }
@@ -151,6 +177,8 @@ namespace Meong
         /// <summary>Another app came to the front. On the same screen a chat that fills it makes room, on another screen both can be used. A window just goes behind it, unless it is pinned.</summary>
         void Yield(IntPtr h)
         {
+            if (Parked) return;
+            if (!Windowed) { string cls = Desk.ClassOf(h); if (cls == "Shell_TrayWnd" || cls == "Shell_SecondaryTrayWnd") return; } // its own button is there
             if (Now - switched < 500 && Native.GetForegroundWindow() != h) return; // it only had the focus for a moment while another cat's chat took over
             if (Windowed) { if (!Max.Cfg.Pin && !Max.Chat.Asking) Behind(h); return; }
             Native.RECT r; if (Max.Chat.Asking || Native.GetWindowRect(h, out r) && !r.ToRect().IsEmpty && Screen.FromRectangle(r.ToRect()).WorkingArea != side.Wa) return;
@@ -216,6 +244,7 @@ namespace Meong
         public void Remove(PetForm p)
         {
             if (Pets.Count <= 1) { Quit(); return; }
+            if (Max == p) { int i = Pets.IndexOf(p); Maximize(Pets[i + 1 < Pets.Count ? i + 1 : i - 1]); } // the window stays, with the next cat
             Pets.Remove(p); Cfg.Cats.Remove(p.Cfg); Cfg.Save(); p.Life.Gone = true; p.Life.Note("Pamit pergi"); p.Vanish(); Relay(); if (Ball != null && Ball.For == p) StowBall();
         }
 
@@ -330,7 +359,7 @@ namespace Meong
             for (int i = Pets.Count - 1; i >= 0; i--)
             {
                 PetForm p = Pets[i];
-                if (fs) p.SetHidden(Cfg.HideFullscreen && Desk.FullscreenOn(Screen.FromPoint(new Point(p.FeetX, p.FeetY - 5))));
+                if (fs && !Parked) p.SetHidden(Cfg.HideFullscreen && Desk.FullscreenOn(Screen.FromPoint(new Point(p.FeetX, p.FeetY - 5))));
                 next = Math.Min(next, p.Step(now, top));
             }
             if (Max != null)
@@ -380,8 +409,8 @@ namespace Meong
         }
         public void OpenSettings(PetForm p) { p.OpenChat(); p.Chat.Later(2, null); }
 
-        public static string[] Sizes { get { return new string[] { L.T("Small", "Kecil"), L.T("Medium", "Sedang"), L.T("Large", "Besar") }; } } // for scale 2, 3 and 4
-        public void SetScale(int s) { Cfg.Scale = s; Cfg.Save(); foreach (PetForm p in Pets) p.Rescale(); Relay(); Wake(); }
+        /// <summary>Still: leaves the open chat where it is, because its slider is being dragged.</summary>
+        public void SetScale(int s, bool still = false) { Cfg.Scale = s; Cfg.Save(); foreach (PetForm p in Pets) p.Rescale(still); Relay(); Wake(); }
         public void FlipFullscreen() { Cfg.HideFullscreen = !Cfg.HideFullscreen; Cfg.Save(); lastFs = 0; Wake(); }
 
         public static bool AutoStart
@@ -408,6 +437,7 @@ namespace Meong
             Care.Menu(c, this, p); Care.Adds(c, this, p);
             c.Add("-");
             Item(c, L.T("Settings…", "Pengaturan…"), false, delegate { OpenSettings(p); });
+            Item(c, L.T("Remove ", "Hapus ") + p.Cfg.Name + "…", false, delegate { AskRemove(p); });
             Item(c, L.T("Close Meong (all cats)", "Tutup Meong (semua kucing)"), false, AskQuit);
         }
 

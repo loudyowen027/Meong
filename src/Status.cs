@@ -124,7 +124,7 @@ namespace Meong
 
             list.Dock = DockStyle.Fill; list.BorderStyle = BorderStyle.None; list.IntegralHeight = false; list.DrawMode = DrawMode.OwnerDrawVariable;
             list.MeasureItem += Measure; list.DrawItem += Draw; list.HandleCreated += delegate { Bars(); };
-            list.Down = Down; list.Drag = Drag; list.Up = delegate { if (drag == null) return; drag = null; if (!Closed) Fill(); };
+            list.Down = Down; list.Drag = Drag; list.Up = delegate { if (drag == null) return; drag = null; if (!Closed) Fill(); chat.Place(); };
             list.MouseMove += delegate(object s, MouseEventArgs e) { int i = list.IndexFromPoint(e.Location); bool on = i >= 0 && i < lines.Count && lines[i].Can; list.Cursor = on ? Cursors.Hand : Cursors.Default; if (on && list.SelectedIndex != i) list.SelectedIndex = i; };
             list.MouseClick += delegate(object s, MouseEventArgs e) { int i = list.IndexFromPoint(e.Location); if (e.Button == MouseButtons.Left && i >= 0) Pick(i); };
             edit.Visible = false; edit.MaxLength = 24; edit.BorderStyle = BorderStyle.FixedSingle; edit.Leave += delegate { if (!edit.Visible) return; edit.Visible = false; if (!Closed) Fill(); }; list.Controls.Add(edit);
@@ -140,8 +140,8 @@ namespace Meong
             again.AccessibleName = L.T("Refresh", "Segarkan"); x.AccessibleName = L.T("Back to the chat", "Balik ke chat"); list.AccessibleName = L.T("Contents of the settings", "Isi pengaturan"); Tab(tab);
         }
 
-        /// <summary>On a wide chat the settings stay a readable column in the middle.</summary>
-        void Inset() { int m = Math.Max(0, (Width - S(760)) / 2); if (Padding.Left != m) Padding = new Padding(m, 0, m, 0); }
+        /// <summary>On a wide chat the settings are as wide as the chat.</summary>
+        void Inset() { int m = ChatForm.Gutter(Width); if (Padding.Left != m) Padding = new Padding(m, 0, m, 0); }
         int wide;
         protected override void OnLayout(LayoutEventArgs e)
         {
@@ -417,7 +417,7 @@ namespace Meong
             CatCfg k = pet.Cfg; Back(PCat, k.Name);
             Act(L.T("Name", "Nama"), k.Name, L.T("Click, type a new name, then Enter", "Klik, ketik nama baru, terus Enter"), null, delegate { Type(L.T("Name", "Nama"), k.Name, 24, false, delegate(string v) { string e = app.Rename(pet, v); if (e == null) note = L.T("The name is now ", "Sekarang namanya ") + k.Name + "."; return e; }); });
             Act(L.T("Color", "Warna"), Palette.Get(k.Color).Name, "", delegate { return App.Colors(k); }, delegate(string v) { app.SetColor(pet, v); Fill(); }).Dot = Palette.Get(k.Color).C[2];
-            Act(L.T("Size", "Ukuran"), App.Sizes[Math.Max(0, Math.Min(2, app.Cfg.Scale - 2))], L.T("For all cats", "Berlaku buat semua kucing"), delegate { List<Choice> l = new List<Choice>(); for (int n = 0; n < 3; n++) l.Add(new Choice((n + 2).ToString(), App.Sizes[n], "", app.Cfg.Scale == n + 2)); return l; }, delegate(string v) { app.SetScale(int.Parse(v)); Fill(); });
+            Slider(L.T("Size (all cats)", "Ukuran (semua kucing)"), Config.MinScale, Config.MaxScale, "x", delegate { return app.Cfg.Scale; }, delegate(int v) { app.SetScale(v, drag != null); });
             Toggle(L.T("Stay put", "Diam di tempat"), L.T("Doesn't wander around", "Nggak jalan-jalan sendiri"), k.Stay, delegate { app.FlipStay(pet); });
             Toggle(L.T("Hide all cats", "Sembunyiin semua kucing"), L.T("Chat still works from the Meong icon by the clock", "Chat tetap bisa dari ikon Meong di dekat jam"), app.Cfg.HideCats, delegate { app.HideCats(!app.Cfg.HideCats); });
             bool all = App.Adds().Count == 0; Act(AddRow, app.Pets.Count + L.T(" of ", " dari ") + App.MaxCats, all ? L.T("All cats are here", "Semua kucing udah di sini") : L.T("Up to 5, always the same cats", "Maksimal 5, kucingnya itu-itu aja"), all ? (Func<List<Choice>>)null : App.Adds, all ? (Action<string>)null : delegate(string v)

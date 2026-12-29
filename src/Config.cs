@@ -34,6 +34,7 @@ namespace Meong
         public List<CustomCli> Custom = new List<CustomCli>();
         public int Scale = 3;
         public bool HideFullscreen = true, HideCats, Saver = true; // Saver: new chats use fewer tokens
+        public const int MinScale = 1, MaxScale = 12;
         public const int MinOpacity = 30, DefaultClear = 40; // lower than 30% and the chat can't be found again
         public int Opacity = 100, ChatColor = -1, ImageClear = DefaultClear; // percent; 0xRRGGBB or -1 = follow Windows; percent
         public string ChatImage = "";                       // file name inside Dir, empty = none
@@ -58,7 +59,7 @@ namespace Meong
         {
             string lang = Json.S(r, "language"); if (lang == "en" || lang == "id") L.En = lang == "en";
             HideFullscreen = Json.B(r, "hideFullscreen", true); HideCats = Json.B(r, "hideCats", false); Saver = Json.B(r, "tokenSaver", true);
-            Scale = Int(r, "scale", 2, 5, Scale); Opacity = Int(r, "chatOpacity", MinOpacity, 100, Opacity); ChatColor = Int(r, "chatColor", -1, 0xFFFFFF, ChatColor); ImageClear = Int(r, "chatImageClear", 10, 100, ImageClear);
+            Scale = Int(r, "scale", MinScale, MaxScale, Scale); Opacity = Int(r, "chatOpacity", MinOpacity, 100, Opacity); ChatColor = Int(r, "chatColor", -1, 0xFFFFFF, ChatColor); ImageClear = Int(r, "chatImageClear", 10, 100, ImageClear);
             string im = Json.S(r, "chatImage") ?? ""; if (System.Text.RegularExpressions.Regex.IsMatch(im, "^latar-[0-9a-f]{32}\\.png$")) ChatImage = im; // only files Meong made itself: this one gets deleted
             foreach (object o in Json.L(r, "customCli"))
             {

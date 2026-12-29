@@ -140,7 +140,7 @@ namespace Meong
         void DropFrames() { foreach (IntPtr b in frames.Values) Native.DeleteObject(b); frames.Clear(); shown = -1; }
         public void Relook() { if (chat != null) chat.Relook(); }
         public void Words() { if (chat != null) chat.Words(); }
-        public void Rescale() { if (docked) return; DropFrames(); if (chat != null && chat.Visible) chat.Place(); }
+        public void Rescale(bool still) { if (docked) return; DropFrames(); if (!still && chat != null && chat.Visible) chat.Place(); }
         public void Refreshed() { DropFrames(); if (chat != null) chat.Header(); app.Wake(); }
         public string ModeText { get { return S.AllowAll ? L.T("Allow all (this chat)", "Izinkan semua (obrolan ini)") : Cli.ModeLabel(Cfg.Ai, Cfg.Mode); } }
         /// <summary>"all" only lasts for this conversation, so it is never written to the config.</summary>
@@ -168,13 +168,19 @@ namespace Meong
             if (Cfg.Ai != c.Ai) { Cfg.Ai = c.Ai; Cfg.Model = ""; }
             Cfg.Folder = c.Folder; S.Id = c.Id; S.Saver = c.Saver; S.AllowAll = c.AllowAll; Cfgs.Save(); Chat.Reopen(c); Refreshed();
         }
-        public void OpenChat() { if (app.Max != null && app.Max != this) { app.Maximize(this); return; } note = Bub.None; Touch(); if (st == St.Walk || st == St.Sleep || st == St.Duo) Go(St.Sit); Chat.Open(); app.Wake(); }
+        public void OpenChat() { app.Unpark(); if (app.Max != null && app.Max != this) { app.Maximize(this); return; } note = Bub.None; Touch(); if (st == St.Walk || st == St.Sleep || st == St.Duo) Go(St.Sit); Chat.Open(); app.Wake(); }
         /// <summary>Puts the chat away because something else needs attention; a pinned chat stays.</summary>
         public void HideChat() { if (chat != null && chat.Visible && !chat.Asking && !Cfg.Pin) chat.Hide(); }
         public bool PinnedOpen { get { return Cfg.Pin && chat != null && chat.Visible; } }
         void Touch() { lastTouch = app.Now; }
         void DropBowl() { if (bowl != null) bowl.Dispose(); bowl = null; }
         void Go(St s) { if (s != St.Fetch && s != St.Eat) DropBowl(); if (s != St.Fall) through = false; if (s == St.Fall) y -= hop; hop = 0; st = s; if (s != St.Duo && duo != null) duo.End(false); stateAt = app.Now; idle = Pose.Sit; nextAct = app.Now + app.Rnd.Next(4000, 14000); }
+        /// <summary>Out of sight while the big chat is minimized.</summary>
+        public void Park(bool on)
+        {
+            if (gone || Off || hiddenFs) return;
+            if (on) { DropBowl(); if (st == St.Eat) Go(St.Sit); Hide(); } else { shown = -1; Appear(); }
+        }
         public void Recheck() { recheck = true; }
         public void DropAt(int px, int py) { if (docked) app.Restore(); x = px; y = py; plat = IntPtr.Zero; vy = 0; SetHidden(false); Go(St.Fall); }
 
@@ -189,7 +195,7 @@ namespace Meong
         public int Step(long now, bool reTop)
         {
             double dt = Math.Min(now - last, 60) / 1000.0; last = now;
-            if (hiddenFs || Off) return 1000;
+            if (hiddenFs || Off || app.Parked) return 1000;
             if (docked) { int w = DockStep(now); Render(now, false); return w; }
             bool calm = Calm; // a pinned chat does not hang above the cat, so the cat is free to walk
             int wait = 200;
@@ -356,7 +362,7 @@ namespace Meong
         /// <summary>Walkable range: the window top, or the floor across side-by-side monitors of equal height.</summary>
         void Bounds2(out int lo, out int hi)
         {
-            if (plat != IntPtr.Zero) { lo = platR.Left + Half; hi = platR.Right - Half; return; }
+            if (plat != IntPtr.Zero) { lo = platR.Left + Half; hi = platR.Right - Half; if (hi < lo) lo = hi = (platR.Left + platR.Right) / 2; return; }
             Rectangle wa = Screen.FromPoint(new Point((int)x, (int)y - 5)).WorkingArea; lo = wa.Left; hi = wa.Right;
             for (bool again = true; again; )
             {
@@ -426,7 +432,7 @@ namespace Meong
             IntPtr bmp;
             if (!frames.TryGetValue(key, out bmp))
             {
-                if (frames.Count > 150) DropFrames();
+                if (frames.Count > Math.Min(150, 3750 / (Sc * Sc))) DropFrames();
                 Palette pal = Palette.Get(Cfg.Color);
                 int[] px = Sprites.Rasterize(Sprites.Draw(pal, p, f, blink, left, b, bf), pal, Sc);
                 Native.BITMAPINFO bi = new Native.BITMAPINFO(); bi.Size = 40; bi.Width = W; bi.Height = -H; bi.Planes = 1; bi.BitCount = 32;
@@ -487,7 +493,7 @@ namespace Meong
         void ISink.Tool(string s) { Chat.ToolLine(s); }
         void ISink.PermissionChanged() { if (gone) return; if (chat != null || S.Pending.Count > 0) Chat.Permission(); if (S.Pending.Count > 0) Tell(L.T("asks for permission: ", "minta izin: ") + S.Pending[0].Tool); app.Wake(); }
         /// <summary>With the cat hidden there is no thought bubble, so use a Windows notification.</summary>
-        void Tell(string s) { if (Off && !Chat.Visible) app.Notify(this, Cfg.Name + " " + s); }
+        void Tell(string s) { if (app.Parked || Off && !Chat.Visible) app.Notify(this, Cfg.Name + " " + s); }
         void ISink.Finished(bool ok, string err)
         {
             if (gone) return;
