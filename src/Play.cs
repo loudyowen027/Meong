@@ -49,30 +49,23 @@ namespace Meong
         static readonly Palette pal = Pal(0, 0x3A2A2E, 0xE2574C, 0xB23A35, 0x5B8FD6, 0x3E6CB0, 0x8FB7C9, 0x5F8CA3, 0xC9803F, 0xFFF4E0, 0xFFFFFF, 0xD9A066, 0xB57B45, 0xC8553D, 0x9C3D2B, 0x2B2024);
         static Palette Pal(params int[] c) { Palette p = new Palette(); p.C = c; return p; }
 
-        static int[] Crop(Canvas cv, Palette p, int scale, int x, int y, int w, int h)
-        {
-            int[] all = Sprites.Rasterize(cv, p, scale), r = new int[w * h * scale * scale];
-            for (int j = 0; j < h * scale; j++) Array.Copy(all, (j + y * scale) * Canvas.W * scale + x * scale, r, j * w * scale, w * scale);
-            return r;
-        }
-
         public const int BallSize = 11;
-        public static int[] Ball(int f, int scale)
+        public static int[] Ball(int f, double scale)
         {
             Canvas b = new Canvas().Ell(6, 6, 4.6, 4.6, 2); double a = f * Math.PI / 4;
             for (int i = -5; i <= 5; i++) foreach (double off in new double[] { -2.2, 0.6 }) { double x = 6 + Math.Cos(a) * i - Math.Sin(a) * off, y = 6 + Math.Sin(a) * i + Math.Cos(a) * off; b.Over((int)Math.Round(x), (int)Math.Round(y), 3); }
-            b.Over(4, 4, 9); Canvas cv = new Canvas(); cv.Stamp(b); return Crop(cv, pal, scale, 1, 1, BallSize, BallSize);
+            b.Over(4, 4, 9); Canvas cv = new Canvas(); cv.Stamp(b); return Sprites.Rasterize(cv, pal, scale, 1, 1, BallSize, BallSize);
         }
 
         public const int BowlW = 17, BowlH = 13;
-        public static int[] Bowl(string food, int scale)
+        public static int[] Bowl(string food, double scale)
         {
             Canvas cv = new Canvas();
             if (food == "ikan") cv.Stamp(new Canvas().Ell(8, 6, 4.5, 2.4, 6).Tri(12, 6, 15, 3, 15, 9, 7).Over(5, 5, 1));
             else if (food == "ayam") { cv.Stamp(new Canvas().Rect(11, 3, 4, 2, 9)); cv.Stamp(new Canvas().Ell(8, 5, 3.6, 3, 8)); }
             else cv.Stamp(new Canvas().Ell(8.5, 7, 5.5, 1.8, 10));
             Canvas b = new Canvas(); b.Rect(2, 8, 14, 2, 4); b.Rect(3, 10, 12, 2, 5); cv.Stamp(b);
-            return Crop(cv, pal, scale, 0, 0, BowlW, BowlH);
+            return Sprites.Rasterize(cv, pal, scale, 0, 0, BowlW, BowlH);
         }
 
     }
@@ -80,14 +73,14 @@ namespace Meong
     /// <summary>The food a cat is walking to. Moves with the window it stands on.</summary>
     sealed class Bowl : Thing
     {
-        public Bowl(App a, Food f) : base(a) { int s = a.Cfg.Scale; Look(Art.Bowl(f.Id, s), Art.BowlW * s, Art.BowlH * s); }
+        public Bowl(App a, Food f) : base(a) { double s = a.Cfg.Scale; Look(Art.Bowl(f.Id, s), Sprites.Px(Art.BowlW, s), Sprites.Px(Art.BowlH, s)); }
         public void At(double x, double y) { Put(x, y); if (!Visible) { Show(); Put(x, y); } }
     }
 
     /// <summary>The toy. Drag and let go to throw it; cats run after it and bat it away.</summary>
     sealed class Ball : Thing
     {
-        public double X, Y; double vx, vy, roll; public bool Held; bool rest; int face = -1, scale;
+        public double X, Y; double vx, vy, roll; public bool Held; bool rest; int face = -1; double scale;
         public PetForm For;                         // the cat it was thrown for: plays even when it is set to stay put
         public int Throws; public Rectangle Area; long touched, last;
         readonly List<Point> path = new List<Point>(); readonly List<long> when = new List<long>(); Point grab;
@@ -102,12 +95,12 @@ namespace Meong
         }
         void Go(double x, double y) { vx = x; vy = y; rest = false; app.Wake(); }
         /// <summary>A cat bats it.</summary>
-        public void Bat() { int s = app.Cfg.Scale, dir = X < Area.Left + 60 * s ? 1 : X > Area.Right - 60 * s ? -1 : app.Rnd.Next(2) * 2 - 1; Go(dir * app.Rnd.Next(60, 170) * s, -app.Rnd.Next(90, 220) * s); }
+        public void Bat() { double s = app.Cfg.Scale; int dir = X < Area.Left + 60 * s ? 1 : X > Area.Right - 60 * s ? -1 : app.Rnd.Next(2) * 2 - 1; Go(dir * app.Rnd.Next(60, 170) * s, -app.Rnd.Next(90, 220) * s); }
 
         /// <summary>Moves the ball and returns how long it can wait until the next step.</summary>
         public int Step(long now)
         {
-            double dt = Math.Min(now - last, 60) / 1000.0; last = now; int s = app.Cfg.Scale, half = Art.BallSize * s / 2;
+            double dt = Math.Min(now - last, 60) / 1000.0; last = now; double s = app.Cfg.Scale; int half = Sprites.Px(Art.BallSize, s) / 2;
             if (!Held && !rest)
             {
                 vy += 620 * s * dt; X += vx * dt; Y += vy * dt; roll += vx * dt / (6 * s);
@@ -115,7 +108,7 @@ namespace Meong
                 if (Y - 2 * half < Area.Top) { Y = Area.Top + 2 * half; vy = Math.Abs(vy) * 0.5; }
                 if (Y >= Area.Bottom) { Y = Area.Bottom; if (vy > 60 * s) { vy = -vy * 0.62; vx *= 0.85; } else { vy = 0; vx *= Math.Pow(0.3, dt); if (Math.Abs(vx) < 5 * s) { vx = 0; rest = true; } } }
             }
-            int f = ((int)Math.Floor(roll * 1.27) % 4 + 4) % 4; if (f != face || scale != s) { face = f; scale = s; Look(Art.Ball(f, s), Art.BallSize * s, Art.BallSize * s); }
+            int f = ((int)Math.Floor(roll * 1.27) % 4 + 4) % 4; if (f != face || scale != s) { face = f; scale = s; Look(Art.Ball(f, s), Sprites.Px(Art.BallSize, s), Sprites.Px(Art.BallSize, s)); }
             Put(X, Y); if (!Visible) { Show(); Put(X, Y); }
             return Held ? 15 : rest ? 200 : 15;
         }

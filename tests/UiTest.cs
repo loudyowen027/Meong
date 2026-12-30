@@ -56,6 +56,8 @@ static class UiTest {
   static void Auto(int button) { asked = 0; System.Windows.Forms.Timer t = new System.Windows.Forms.Timer(); t.Interval = 100; int n = 0;
     t.Tick += delegate { if (++n > 30) { t.Stop(); return; } foreach (Form o in Application.OpenForms) if (o is Prompt) { asked++; t.Stop(); o.DialogResult = button == 6 ? DialogResult.Yes : DialogResult.No; return; } }; t.Start(); }
   static void Say(TextBox input, ChatForm c, string s) { input.Text = s; typeof(ChatForm).GetMethod("Submit", BindingFlags.NonPublic|BindingFlags.Instance).Invoke(c, null); }
+  /// <summary>An item of the menu at the top of the chat; null when it isn't there.</summary>
+  static ToolStripMenuItem Tool(ChatForm c, string start) { ContextMenuStrip m = new ContextMenuStrip(); c.GetType().GetMethod("ToolItems", BindingFlags.NonPublic|BindingFlags.Instance).Invoke(c, new object[] { m.Items }); foreach (ToolStripItem i in m.Items) if (i.Text.StartsWith(start)) return (ToolStripMenuItem)i; return null; }
   static void Click(ChatForm c, string n) { Button b = (Button)F(c, n); typeof(Control).GetMethod("OnClick", BindingFlags.NonPublic|BindingFlags.Instance).Invoke(b, new object[] { EventArgs.Empty }); }
   static void Flow(App app, PetForm pet, ChatForm c, TextBox input, ListBox menu, RichTextBox log, CatCfg k, string work) {
     app.Cfg.HideCats = false; k.Mode = "ask"; k.Model = "haiku"; k.Effort = ""; pet.NewChat(); pet.OpenChat();
@@ -75,8 +77,8 @@ static class UiTest {
     Check("survives a restart", disk != null && disk.Cut && disk.Id == cut.Id && !disk.AllowAll && disk.Items == null, null); pet.Resume(disk); Check("reopened from disk", log.Text.Contains("lanjut") && log.Text.Contains("MANGGA") && !pet.S.AllowAll, log.Text); Shot(c, "8-cut");
     Say(input, c, "Stop the story. Reply only with the word you had to remember."); at = log.TextLength; Pump(60000, delegate { return !pet.S.Busy; }); Check("a cut chat can be continued", log.Text.Substring(at).Contains("MANGGA"), log.Text.Substring(at));
     int cats = app.Pets.Count; PetForm two = app.Pets[1]; two.OpenChat(); two.Resume(disk); Check("one chat, one cat", !(two.Chat.Log == disk) && c.Log == disk, null);
-    pet.HideChat(); two.OpenChat(); Auto(7); Click(two.Chat, "del"); Check("delete asks; no = stays", asked == 1 && app.Pets.Count == cats, "" + asked);
-    Auto(6); Click(two.Chat, "del"); Check("delete removes only that cat", asked == 1 && app.Pets.Count == cats - 1 && app.Pets[0] == pet, "" + app.Pets.Count);
-    pet.OpenChat(); Click(c, "del"); Check("the last cat can't be deleted", app.Pets.Count == 1 && log.Text.Contains("kucing terakhir"), null);
+    pet.HideChat(); two.OpenChat(); Auto(7); Tool(two.Chat, "Hapus").PerformClick(); Check("delete asks; no = stays", asked == 1 && app.Pets.Count == cats, "" + asked);
+    Auto(6); Tool(two.Chat, "Hapus").PerformClick(); Check("delete removes only that cat", asked == 1 && app.Pets.Count == cats - 1 && app.Pets[0] == pet, "" + app.Pets.Count);
+    pet.OpenChat(); Tool(c, "Hapus").PerformClick(); Check("the last cat can't be deleted", app.Pets.Count == 1 && log.Text.Contains("kucing terakhir"), null);
   }
 }

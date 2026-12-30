@@ -18,6 +18,13 @@ namespace Meong
         /// <summary>The field behind the user's own messages. Only painted, never part of the text.</summary>
         public Color Bubble { get { Color b = Mix(Bg, Accent, 0.18); return Contrast(Text, b) >= 4 ? b : Mix(Bg, Dark ? Color.Black : Color.White, 0.25); } } // strong colors: away from the text, so it stays readable
 
+        /// <summary>The field between an image and the text. The text color follows the average of the image, so without this it gets lost on parts that are much darker or lighter.</summary>
+        public Color Plate(int percent)
+        {
+            Color b = Bg; for (int i = 1; i <= 10 && Contrast(Text, b) < 8; i++) b = Mix(Bg, Dark ? Color.Black : Color.White, i / 10.0);
+            return Color.FromArgb(255 * percent / 100, b);
+        }
+
         /// <summary>The built-in colors, following the light/dark setting of Windows.</summary>
         static Theme Windows()
         {
@@ -42,8 +49,9 @@ namespace Meong
         public static Theme For(Config c)
         {
             Bitmap img = Wallpaper.Get(c);
-            if (c.ChatColor < 0 && img == null) return Windows();
-            Color bg = Base(c); if (img != null) bg = Mix(bg, Wallpaper.Average, c.ImageClear / 100.0);
+            bool own = img != null && c.ChatDoodle == ""; // the lines of a doodle are too thin to change the colors
+            if (c.ChatColor < 0 && !own) return Windows();
+            Color bg = Base(c); if (own) bg = Mix(bg, Wallpaper.Average, c.ImageClear / 100.0);
             Color ink = C(0x1F181B), chalk = C(0xF7F1EC);
             Theme t = new Theme(); t.Bg = bg; t.Dark = Contrast(chalk, bg) > Contrast(ink, bg); t.Text = t.Dark ? chalk : ink;
             t.Panel = Mix(bg, t.Text, 0.06); t.Code = Mix(bg, t.Text, 0.11); t.Border = Mix(bg, t.Text, 0.22); t.Dim = Mix(t.Text, bg, 0.24);
@@ -85,17 +93,56 @@ namespace Meong
     static class Wallpaper
     {
         const int MaxSide = 1400;
-        static Bitmap img; static string name = ""; public static Color Average;
+        static Bitmap img, soft; static int blur; static string name = ""; public static Color Average;
 
         /// <summary>The current image, or null when there is none or it can't be read.</summary>
         public static Bitmap Get(Config c)
         {
-            if (c.ChatImage == name) return img;
-            if (img != null) img.Dispose();
+            if (c.ChatDoodle != "") return Doodle.Tile(c.ChatDoodle, Theme.Base(c), c.ImageClear);
+            if (c.ChatImage == name) return Soft(c.ImageBlur);
+            if (img != null) img.Dispose(); if (soft != null) soft.Dispose(); soft = null;
             img = null; name = c.ChatImage; if (name == "") return null;
             try { using (Image i = Image.FromFile(Path.Combine(Config.Dir, name))) img = Fit(i, MaxSide); Average = Mean(img); }
             catch (Exception e) { App.Log(e); img = null; }
-            return img;
+            return Soft(c.ImageBlur);
+        }
+
+        /// <summary>What Get gave, as it looks behind a chat of this size: an image fills it, a doodle repeats.</summary>
+        public static Bitmap Behind(Config c, Bitmap i, Size s) { return c.ChatDoodle != "" ? Doodle.Draw(c.ChatDoodle, s, Theme.Base(c), c.ImageClear) : Draw(i, s, Theme.Base(c), c.ImageClear / 100.0); }
+
+        /// <summary>The image with the wanted blur; the last one is kept.</summary>
+        static Bitmap Soft(int percent)
+        {
+            if (img == null || percent <= 0) return img;
+            if (soft == null || blur != percent) { if (soft != null) soft.Dispose(); soft = null; soft = Blur(img, percent); blur = percent; }
+            return soft;
+        }
+        /// <summary>100% spreads every point over about a tenth of the image. A strong blur is done on a smaller copy: it looks the same and is much faster.</summary>
+        public static Bitmap Blur(Bitmap b, int percent)
+        {
+            double r = Math.Max(b.Width, b.Height) * 0.04 * percent / 100; double k = Math.Max(1, r / 4); int n = Math.Max(1, (int)Math.Round(r / k));
+            using (Bitmap s = Draw(b, new Size(Math.Max(1, (int)(b.Width / k)), Math.Max(1, (int)(b.Height / k))), Color.Transparent, 1))
+            {
+                int w = s.Width, h = s.Height; BitmapData d = s.LockBits(new Rectangle(0, 0, w, h), ImageLockMode.ReadWrite, PixelFormat.Format32bppPArgb);
+                try
+                {
+                    byte[] p = new byte[w * h * 4], q = new byte[p.Length]; Marshal.Copy(d.Scan0, p, 0, p.Length); // 4 bytes a pixel: no padding at the end of a row
+                    for (int i = 0; i < 3; i++) { Smear(p, q, w, h, 4, w * 4, n); Smear(q, p, h, w, w * 4, 4, n); } // three times an average comes close to a Gaussian blur
+                    Marshal.Copy(p, 0, d.Scan0, p.Length);
+                }
+                finally { s.UnlockBits(d); }
+                return Draw(s, b.Size, Color.Transparent, 1);
+            }
+        }
+        /// <summary>Averages every point with its n neighbors on both sides, along lines of "len" points; the edge repeats.</summary>
+        static void Smear(byte[] from, byte[] to, int len, int lines, int step, int next, int n)
+        {
+            int all = 2 * n + 1;
+            for (int l = 0; l < lines; l++) for (int c = 0; c < 4; c++)
+            {
+                int at = l * next + c, sum = 0; for (int i = -n; i <= n; i++) sum += from[at + Math.Max(0, Math.Min(len - 1, i)) * step];
+                for (int i = 0; i < len; i++) { to[at + i * step] = (byte)((sum + n) / all); sum += from[at + Math.Min(len - 1, i + n + 1) * step] - from[at + Math.Max(0, i - n) * step]; }
+            }
         }
 
         public static void Import(Config c, string file)
@@ -163,13 +210,16 @@ namespace Meong
         public Wall(Config c) { cfg = c; DoubleBuffered = true; ResizeRedraw = true; }
         /// <summary>Children are painted together with the background off-screen; otherwise scrolling would flicker.</summary>
         protected override CreateParams CreateParams { get { CreateParams p = base.CreateParams; p.ExStyle |= 0x2000000; return p; } }
+        /// <summary>Gets the mouse wheel when the pointer is beside the text.</summary>
+        public Control Wheel;
+        protected override void WndProc(ref Message m) { if (m.Msg == 0x20A && Wheel != null) { Native.SendMessage(Wheel.Handle, m.Msg, m.WParam, m.LParam); return; } base.WndProc(ref m); }
         public void Reload(bool image) { Drop(); see = image; Invalidate(true); }
         void Drop() { if (back != null) back.Dispose(); back = null; }
         protected override void OnPaintBackground(PaintEventArgs e) { Back(e); if (Under != null) Under(e.Graphics); }
         void Back(PaintEventArgs e)
         {
             Bitmap i = see && Width > 0 && Height > 0 ? Wallpaper.Get(cfg) : null; if (i == null) { base.OnPaintBackground(e); return; }
-            if (back == null || back.Size != Size) { Drop(); back = Wallpaper.Draw(i, Size, Theme.Base(cfg), cfg.ImageClear / 100.0); }
+            if (back == null || back.Size != Size) { Drop(); back = Wallpaper.Behind(cfg, i, Size); }
             e.Graphics.DrawImage(back, new Rectangle(Point.Empty, Size));
         }
         protected override void Dispose(bool d) { Drop(); base.Dispose(d); }
@@ -183,22 +233,48 @@ namespace Meong
         public void SetSee(bool v) { See = v; }
         /// <summary>Tells whether a point can be clicked, for the hand cursor.</summary>
         public Func<Point, bool> Hot;
+        /// <summary>Ctrl and the mouse wheel: 1 = bigger, -1 = smaller. The zoom of Windows itself would only enlarge the letters, not what is painted behind them.</summary>
+        public Action<int> Zoom;
         protected override void WndProc(ref Message m)
         {
+            if (m.Msg == 0x20A && (m.WParam.ToInt64() & 8) != 0) { if (Zoom != null) Zoom((short)(m.WParam.ToInt64() >> 16) > 0 ? 1 : -1); return; }
             if (m.Msg == 0x20 && ((int)m.LParam.ToInt64() & 0xFFFF) == 1 && Hot != null && Hot(PointToClient(MousePosition))) { Cursor.Current = Cursors.Hand; m.Result = new IntPtr(1); return; }
             base.WndProc(ref m);
         }
         [DllImport("user32.dll", EntryPoint = "SendMessageW")] static extern IntPtr SendPoint(IntPtr h, int m, IntPtr w, ref Point p);
+        [DllImport("user32.dll", EntryPoint = "SendMessageW")] static extern IntPtr SendOut(IntPtr h, int m, ref Point p, IntPtr l);
+        /// <summary>The one of .NET gives 0,0 for the last part of a text with tables: it compares with the length of Text, which lacks the marks of the cells.</summary>
+        public new Point GetPositionFromCharIndex(int i) { Point p = Point.Empty; SendOut(Handle, 0xD6, ref p, new IntPtr(i)); return p; }
+        public new int GetCharIndexFromPosition(Point p) { return SendPoint(Handle, 0xD7, IntPtr.Zero, ref p).ToInt32(); }
         public Point Scrolled { get { Point p = Point.Empty; SendPoint(Handle, 0x4DD, IntPtr.Zero, ref p); return p; } set { SendPoint(Handle, 0x4DE, IntPtr.Zero, ref value); } }
-        protected override CreateParams CreateParams { get { CreateParams p = base.CreateParams; p.ExStyle |= 0x20; return p; } }
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern IntPtr LoadLibrary(string file);
+        static readonly bool newer = LoadLibrary("msftedit.dll") != IntPtr.Zero; // the newer text control of Windows can draw real tables
+        protected override CreateParams CreateParams { get { CreateParams p = base.CreateParams; if (newer) p.ClassName = "RICHEDIT50W"; p.ExStyle |= 0x20; return p; } }
         [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr h, int m, IntPtr w, int[] format);
+        /// <summary>Sets the paragraph at the caret, in pixels: left margin, how much further the next lines start, right margin, space above and below; and the distance between lines, 1 = normal.</summary>
+        public void Lines(int left, int hang, int right, int above, int below, double line)
+        {
+            double t = 15 / App.Dpi; int[] f = new int[47]; f[0] = 188; f[1] = 0x1C7; f[3] = (int)(left * t); f[4] = (int)(right * t); f[5] = (int)(hang * t); // PARAFORMAT2
+            f[39] = (int)(above * t); f[40] = (int)(below * t); f[41] = (int)Math.Round(line * 20); f[42] = 5 << 16; SendMessage(Handle, 0x447, IntPtr.Zero, f);
+        }
+        /// <summary>Back to a plain paragraph.</summary>
+        public void Lines0() { Lines(0, 0, 0, 0, 0, 1); }
+        [StructLayout(LayoutKind.Sequential)] struct Range { public int From, To; public IntPtr Text; }
+        [DllImport("user32.dll", EntryPoint = "SendMessageW")] static extern IntPtr SendRange(IntPtr h, int m, IntPtr w, ref Range r);
+        /// <summary>The text between two positions. Text.Substring would be off: a table has marks that count as positions but are not in Text.</summary>
+        public string Part(int from, int to)
+        {
+            if (to <= from) return ""; Range r = new Range(); r.From = from; r.To = to; r.Text = Marshal.AllocHGlobal(2 * (to - from) + 2);
+            try { int n = SendRange(Handle, 0x44B, IntPtr.Zero, ref r).ToInt32(); return Marshal.PtrToStringUni(r.Text, n).Replace("\uFFF9\r", "").Replace("\a\uFFFB\r", "\n").Replace('\a', '\t').Replace('\r', '\n').Replace('\v', '\n'); }
+            finally { Marshal.FreeHGlobal(r.Text); }
+        }
         [DllImport("ole32.dll")] static extern int RevokeDragDrop(IntPtr h);
         /// <summary>The control of Windows refuses everything dropped on it; without its own target the chat window gets it.</summary>
         protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); RevokeDragDrop(Handle); }
         /// <summary>Text typed at the caret gets no fill. SelectionBackColor = Color.Empty should do this, but .NET sends it without effect.</summary>
         public void NoFill() { int[] f = new int[29]; f[0] = 116; f[1] = f[2] = 0x4000000; SendMessage(Handle, 0x444, new IntPtr(1), f); } // CHARFORMAT2 with CFE_AUTOBACKCOLOR
         /// <summary>See-through text has no background of its own, so old pixels only go away when the wall is painted again.</summary>
-        public void Repaint() { if (Parent != null) Parent.Invalidate(Bounds, true); else Invalidate(); }
+        public void Repaint() { if (Parent != null) Parent.Invalidate(See ? new Rectangle(0, Top, Parent.Width, Height) : Bounds, true); /* the field behind the text is wider than the text */ else Invalidate(); }
         protected override void OnVScroll(EventArgs e) { base.OnVScroll(e); Repaint(); }
         protected override void OnTextChanged(EventArgs e) { base.OnTextChanged(e); Repaint(); }
         protected override void OnSelectionChanged(EventArgs e) { base.OnSelectionChanged(e); Repaint(); }
@@ -254,6 +330,32 @@ namespace Meong
         public static bool Yes(Config cfg, Form over, string text) { using (Prompt p = new Prompt(cfg, over, text)) return p.ShowDialog(over) == DialogResult.Yes; }
     }
 
+    /// <summary>Copy and paste with the right mouse button, for every place with text.</summary>
+    static class TextMenu
+    {
+        /// <summary>Extra: more items, given the point that was clicked. After: runs once something was copied.</summary>
+        public static void On(TextBoxBase t, Config cfg, Action<ToolStripItemCollection, Point> extra = null, Action after = null)
+        {
+            ContextMenuStrip m = new ContextMenuStrip(); m.Items.Add("-"); t.ContextMenuStrip = m; t.Disposed += delegate { m.Dispose(); };
+            m.Opening += delegate
+            {
+                App.Clear(m.Items); Fill(m.Items, t, t.PointToClient(Control.MousePosition), extra, after); MenuLook.On(m, cfg);
+            };
+        }
+        public static void Fill(ToolStripItemCollection c, TextBoxBase t, Point at, Action<ToolStripItemCollection, Point> extra, Action after)
+        {
+            string s = t.SelectedText; bool any = s.Length > 0; // read now: an answer that is still coming in takes the selection away
+            if (!t.ReadOnly) App.Item(c, L.T("Cut", "Potong"), false, t.Cut).Enabled = any;
+            App.Item(c, L.T("Copy", "Salin"), false, delegate { Copy(s); if (after != null) after(); }).Enabled = any;
+            if (!t.ReadOnly) App.Item(c, L.T("Paste", "Tempel"), false, delegate { t.Focus(); t.Paste(); });
+            if (extra != null) extra(c, at);
+            c.Add("-");
+            if (!t.ReadOnly) App.Item(c, L.T("Undo", "Urungkan"), false, t.Undo).Enabled = t.CanUndo;
+            App.Item(c, L.T("Select all", "Pilih semua"), false, delegate { t.Focus(); t.SelectAll(); }).Enabled = t.TextLength > 0;
+        }
+        public static void Copy(string s) { if (s.Length > 0) Clipboard.SetText(s.Replace("\r\n", "\n").Replace("\n", "\r\n")); }
+    }
+
     /// <summary>The right-click menus in the colors of the chat instead of the gray ones of Windows.</summary>
     sealed class MenuLook : ToolStripProfessionalRenderer
     {
@@ -271,7 +373,7 @@ namespace Meong
         protected override void OnRenderToolStripBorder(ToolStripRenderEventArgs e) { using (Pen p = new Pen(th.Border)) e.Graphics.DrawRectangle(p, 0, 0, e.ToolStrip.Width - 1, e.ToolStrip.Height - 1); }
         protected override void OnRenderMenuItemBackground(ToolStripItemRenderEventArgs e) { if (e.Item.Selected && e.Item.Enabled) StatusPanel.Pill(e.Graphics, new Rectangle(App.S(4), 1, e.Item.Width - App.S(8), e.Item.Height - 3), App.S(8), th.Border, true); }
         protected override void OnRenderSeparator(ToolStripSeparatorRenderEventArgs e) { using (Pen p = new Pen(th.Border)) e.Graphics.DrawLine(p, App.S(10), e.Item.Height / 2, e.Item.Width - App.S(10), e.Item.Height / 2); }
-        protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e) { e.TextColor = th.Text; base.OnRenderItemText(e); }
+        protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e) { e.TextColor = e.Item.Enabled ? th.Text : th.Dim; base.OnRenderItemText(e); }
         protected override void OnRenderArrow(ToolStripArrowRenderEventArgs e) { e.ArrowColor = th.Dim; base.OnRenderArrow(e); }
         protected override void OnRenderItemCheck(ToolStripItemImageRenderEventArgs e) { TextRenderer.DrawText(e.Graphics, "✓", e.Item.Font, e.ImageRectangle, th.Accent, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding); }
     }

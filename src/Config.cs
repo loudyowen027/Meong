@@ -32,14 +32,21 @@ namespace Meong
 
         public List<CatCfg> Cats = new List<CatCfg>();
         public List<CustomCli> Custom = new List<CustomCli>();
-        public int Scale = 3;
+        public double Scale = 3;                             // size of the cats, in steps of 0.1
         public bool HideFullscreen = true, HideCats, Saver = true; // Saver: new chats use fewer tokens
         public int StripW;                                   // width of the strip with the cats beside a big chat, without display scaling, 0 = default
         public const int MinScale = 1, MaxScale = 12;
-        public const int MinOpacity = 30, DefaultClear = 40; // lower than 30% and the chat can't be found again
+        public const int MinOpacity = 30, DefaultClear = 40, DefaultPlate = 75; // lower than 30% and the chat can't be found again
+        public const int MinFont = 8, MaxFont = 24, DefaultFont = 10; // points
+        public int ChatFont = DefaultFont;                   // size of the text in every chat
         public int Opacity = 100, ChatColor = -1, ImageClear = DefaultClear; // percent; 0xRRGGBB or -1 = follow Windows; percent
+        public int ImageBlur, TextPlate = DefaultPlate;      // percent, only with an image: how blurred it is, how solid the field behind the text is
+        public string ChatDoodle = "";                      // a pattern from Doodle.Ids, empty = none; goes before the image, which is kept
         public string ChatImage = "";                       // file name inside Dir, empty = none
         public static readonly string[] Efforts = { "low", "medium", "high", "xhigh", "max" };
+
+        /// <summary>The nearest size a cat can have.</summary>
+        public static double Sized(double v) { return Math.Round(Math.Max(MinScale, Math.Min(MaxScale, v)), 1); }
 
         public static Config Load()
         {
@@ -56,11 +63,14 @@ namespace Meong
 
         static int Int(object r, string key, int min, int max, int def) { JNum v = Json.Get(r, key) as JNum; int n; return v != null && int.TryParse(v.Raw, out n) && n >= min && n <= max ? n : def; }
 
+        static double Dec(object r, string key, double min, double max, double def) { JNum v = Json.Get(r, key) as JNum; double n; return v != null && double.TryParse(v.Raw, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out n) && n >= min && n <= max ? n : def; }
+
         void Read(object r)
         {
             string lang = Json.S(r, "language"); if (lang == "en" || lang == "id") L.En = lang == "en";
             HideFullscreen = Json.B(r, "hideFullscreen", true); HideCats = Json.B(r, "hideCats", false); Saver = Json.B(r, "tokenSaver", true);
-            Scale = Int(r, "scale", MinScale, MaxScale, Scale); StripW = Int(r, "stripW", 0, 10000, 0); Opacity = Int(r, "chatOpacity", MinOpacity, 100, Opacity); ChatColor = Int(r, "chatColor", -1, 0xFFFFFF, ChatColor); ImageClear = Int(r, "chatImageClear", 10, 100, ImageClear);
+            Scale = Sized(Dec(r, "scale", MinScale, MaxScale, Scale)); StripW = Int(r, "stripW", 0, 10000, 0); ChatFont = Int(r, "chatFont", MinFont, MaxFont, ChatFont); Opacity = Int(r, "chatOpacity", MinOpacity, 100, Opacity); ChatColor = Int(r, "chatColor", -1, 0xFFFFFF, ChatColor); ImageClear = Int(r, "chatImageClear", 10, 100, ImageClear); ImageBlur = Int(r, "chatImageBlur", 0, 100, ImageBlur); TextPlate = Int(r, "chatTextPlate", 0, 100, TextPlate);
+            string dd = Json.S(r, "chatDoodle") ?? ""; if (Doodle.Known(dd)) ChatDoodle = dd;
             string im = Json.S(r, "chatImage") ?? ""; if (System.Text.RegularExpressions.Regex.IsMatch(im, "^latar-[0-9a-f]{32}\\.png$")) ChatImage = im; // only files Meong made itself: this one gets deleted
             foreach (object o in Json.L(r, "customCli"))
             {
@@ -89,7 +99,7 @@ namespace Meong
             List<object> cats = new List<object>(), cust = new List<object>();
             foreach (CatCfg k in Cats) cats.Add(Json.Obj("id", k.Id, "name", k.Name, "color", k.Color, "ai", k.Ai, "mode", k.Mode, "folder", k.Folder, "model", k.Model, "effort", k.Effort, "stay", k.Stay, "pin", k.Pin, "pinX", k.PinX, "pinY", k.PinY, "chatW", k.ChatW, "chatH", k.ChatH));
             foreach (CustomCli x in Custom) cust.Add(Json.Obj("name", x.Name, "exe", x.Exe, "args", x.Args));
-            string s = Json.Write(Json.Obj("language", L.En ? "en" : "id", "scale", Scale, "stripW", StripW, "hideFullscreen", HideFullscreen, "hideCats", HideCats, "tokenSaver", Saver, "chatOpacity", Opacity, "chatColor", ChatColor, "chatImage", ChatImage, "chatImageClear", ImageClear, "cats", cats, "customCli", cust));
+            string s = Json.Write(Json.Obj("language", L.En ? "en" : "id", "scale", Scale, "stripW", StripW, "hideFullscreen", HideFullscreen, "hideCats", HideCats, "tokenSaver", Saver, "chatFont", ChatFont, "chatOpacity", Opacity, "chatColor", ChatColor, "chatDoodle", ChatDoodle, "chatImage", ChatImage, "chatImageClear", ImageClear, "chatImageBlur", ImageBlur, "chatTextPlate", TextPlate, "cats", cats, "customCli", cust));
             try
             {
                 Directory.CreateDirectory(Dir);

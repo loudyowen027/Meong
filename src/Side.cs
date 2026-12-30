@@ -14,11 +14,11 @@ namespace Meong
     {
         readonly App app; readonly Font bold, small = new Font("Segoe UI", 8.25f);
         public Rectangle Area, Wa; public Snap At = Snap.Full;                   // Area: the part of the screen that chat and strip share; Wa: all of that screen without the taskbar
-        int card, cols = 1, over = -1, scale; string shown = "";
+        int card, cols = 1, over = -1; double scale; string shown = "";
         const int Gap = 8, Text1 = 40; public const int MinStrip = 92; bool edge, grip; int gripX; // edge: the mouse is on the line between strip and chat; grip: that line is being dragged
 
         static int S(int v) { return App.S(v); }
-        public static int WidthFor(int scale) { return Math.Max(S(150), Canvas.W * scale + S(48)); }
+        public static int WidthFor(double scale) { return Math.Max(S(150), Sprites.Px(Canvas.W, scale) + S(48)); }
         public Rectangle Room { get { return Rectangle.FromLTRB(Area.Left + Width, Area.Top, Area.Right, Area.Bottom); } }
 
         public Side(App a, Rectangle area)
@@ -84,19 +84,22 @@ namespace Meong
         void Measure()
         {
             int n = Math.Max(1, app.Pets.Count); if (app.Cfg.StripW > 0 && Fill(n, Math.Max(S(MinStrip), Math.Min(Area.Width - S(ChatForm.MinW), S(app.Cfg.StripW))))) return; scale = Math.Min(5, app.Cfg.Scale); cols = 1; // larger would leave too little for the chat
-            while (scale > 1 && n * (Canvas.H * scale + S(Text1 + Gap)) + S(Gap) > Area.Height) scale--;
-            card = Canvas.H * scale + S(Text1); while (cols < n && (n + cols - 1) / cols * (card + S(Gap)) + S(Gap) > Area.Height) cols++;
-            Bounds = new Rectangle(Area.Left, Area.Top, cols == 1 ? WidthFor(scale) : S(13) + cols * Math.Max(S(76), Canvas.W * scale + S(8)), Area.Height);
+            while (scale > 1 && n * (Sprites.Px(Canvas.H, scale) + S(Text1 + Gap)) + S(Gap) > Area.Height) scale = Config.Sized(scale - 0.1);
+            card = Sprites.Px(Canvas.H, scale) + S(Text1); while (cols < n && (n + cols - 1) / cols * (card + S(Gap)) + S(Gap) > Area.Height) cols++;
+            Bounds = new Rectangle(Area.Left, Area.Top, cols == 1 ? WidthFor(scale) : S(13) + cols * Math.Max(S(76), Sprites.Px(Canvas.W, scale) + S(8)), Area.Height);
         }
         /// <summary>The width the user chose: the largest cats that fit in it, never larger than in the settings. False when they do not fit at all.</summary>
         bool Fill(int n, int w)
         {
-            for (int s = app.Cfg.Scale; s > 0; s--) for (int c = 1; c <= n && (w - S(13)) / c >= Math.Max(S(76), Canvas.W * s + S(8)); c++)
+            for (double s = app.Cfg.Scale; ; s = Config.Sized(s - 0.1))
             {
-                int h = Canvas.H * s + S(Text1); if ((n + c - 1) / c * (h + S(Gap)) + S(Gap) > Area.Height) continue;
-                scale = s; cols = c; card = h; Bounds = new Rectangle(Area.Left, Area.Top, w, Area.Height); return true;
+                for (int c = 1; c <= n && (w - S(13)) / c >= Math.Max(S(76), Sprites.Px(Canvas.W, s) + S(8)); c++)
+                {
+                    int h = Sprites.Px(Canvas.H, s) + S(Text1); if ((n + c - 1) / c * (h + S(Gap)) + S(Gap) > Area.Height) continue;
+                    scale = s; cols = c; card = h; Bounds = new Rectangle(Area.Left, Area.Top, w, Area.Height); return true;
+                }
+                if (s <= Config.MinScale) return false;
             }
-            return false;
         }
         Rectangle Card(int i) { int w = (Width - S(13)) / cols; return new Rectangle(S(6) + i % cols * w, S(Gap) + i / cols * (card + S(Gap)), w, card); }
         Rectangle Bar(int i) { Rectangle c = Card(i); return new Rectangle(c.X + S(12), c.Bottom - S(5), c.Width - S(24), S(3)); }
@@ -105,7 +108,7 @@ namespace Meong
         public void Lay(bool atOnce)
         {
             Measure(); shown = ""; Invalidate();
-            for (int i = 0; i < app.Pets.Count; i++) { Rectangle c = Card(i); app.Pets[i].Dock(Left + c.X + c.Width / 2, Top + c.Y + Canvas.H * scale, scale, i * 90, atOnce); }
+            for (int i = 0; i < app.Pets.Count; i++) { Rectangle c = Card(i); app.Pets[i].Dock(Left + c.X + c.Width / 2, Top + c.Y + Sprites.Px(Canvas.H, scale), scale, i * 90, atOnce); }
         }
 
         /// <summary>Repaints only what changed. Returns how many ms it can wait.</summary>
@@ -148,7 +151,7 @@ namespace Meong
             {
                 PetForm q = app.Pets[i]; Rectangle c = Card(i); bool on = q == app.Max; Color ink = q.Waiting || q.Working ? th.Accent : th.Dim;
                 if (on || i == over) using (GraphicsPath r = Round(c, S(8))) using (SolidBrush b = new SolidBrush(on ? th.Bg : th.Border)) { g.FillPath(b, r); if (on) using (Pen p = new Pen(th.Accent)) g.DrawPath(p, r); }
-                int y = c.Y + Canvas.H * scale; TextRenderer.DrawText(g, q.Cfg.Name, bold, new Rectangle(c.X + S(4), y, c.Width - S(8), S(18)), on ? th.Accent : th.Text, f);
+                int y = c.Y + Sprites.Px(Canvas.H, scale); TextRenderer.DrawText(g, q.Cfg.Name, bold, new Rectangle(c.X + S(4), y, c.Width - S(8), S(18)), on ? th.Accent : th.Text, f);
                 string s = q.Doing; int w = Math.Min(c.Width - S(26), TextRenderer.MeasureText(g, s, small, new Size(1000, 100), f & ~TextFormatFlags.EndEllipsis).Width), x = c.X + (c.Width - w - S(10)) / 2;
                 using (SolidBrush b = new SolidBrush(ink)) g.FillEllipse(b, x, y + S(23), S(6), S(6));
                 TextRenderer.DrawText(g, s, small, new Rectangle(x + S(8), y + S(18), w + S(4), S(15)), ink, f);

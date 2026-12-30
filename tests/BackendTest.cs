@@ -6,7 +6,7 @@ using System.Text;
 using System.Threading;
 using Meong;
 
-/// <summary>Talks to the real CLIs with tiny prompts. Usage: BackendTest unit|claude|claude2|stop|codex|opencode  workdir</summary>
+/// <summary>Talks to the real CLIs with tiny prompts. Usage: BackendTest unit|claude|claude2|leftover|stop|codex|opencode  workdir</summary>
 static class BackendTest
 {
     sealed class Inline : SynchronizationContext { readonly object l = new object(); public override void Post(SendOrPostCallback d, object s) { lock (l) d(s); } }
@@ -32,7 +32,7 @@ static class BackendTest
 
     static int Main(string[] a)
     {
-        Console.OutputEncoding = new UTF8Encoding(false);
+        Console.OutputEncoding = new UTF8Encoding(false); L.En = false;
         string dir = Path.Combine(a[1], a[0]); if (Directory.Exists(dir)) Directory.Delete(dir, true); Directory.CreateDirectory(dir);
         if (a[0] == "unit")
         {
@@ -59,6 +59,12 @@ static class BackendTest
             Sink k = New("claude", "chat", dir); k.Allow = true;
             Ask(k, "Remember the word MANGGA. Then try to create a file t.txt; if you have no tool for it reply NOTOOL."); Check("chat mode has no tools", k.Ok && k.Asked == 0 && k.Tools.Length == 0 && Directory.GetFiles(dir).Length == 0, Info(k));
             Ask(k, "What word did I ask you to remember? One word."); Check("conversation continues", k.Ok && k.T.ToString().ToUpper().Contains("MANGGA"), Info(k));
+        }
+        else if (a[0] == "leftover") // work left in the background makes the CLI report on it first, in a turn of its own
+        {
+            Sink k = New("claude", "ask", dir); k.Allow = true;
+            Ask(k, "Use the Bash tool with run_in_background true to run exactly: sleep 200 . Then answer only: started"); Check("background work started", k.Ok, Info(k));
+            Ask(k, "Use the Write tool to create next.txt containing x, then answer only: SELESAI"); Check("the message after it is carried out", k.Ok && k.Asked > 0 && File.Exists(Path.Combine(dir, "next.txt")) && k.T.ToString().Contains("SELESAI"), Info(k));
         }
         else if (a[0] == "stop")
         {

@@ -78,7 +78,7 @@ namespace Meong
                 plat = IntPtr.Zero; vy = 0; Go(St.Fall); through = true; return true;
             }
             Rectangle r; if (o.plat == plat || !Desk.TryTop(o.plat, Headroom, out r)) return false;
-            int gap = 30 * Cfgs.Scale, lo = r.Left + Half, hi = r.Right - Half; if (hi <= lo) return false;
+            int gap = Sprites.Px(30, Cfgs.Scale), lo = r.Left + Half, hi = r.Right - Half; if (hi <= lo) return false;
             int tx = (int)o.x + (x > o.x ? gap : -gap); if (tx < lo || tx > hi) tx = (int)o.x + (x > o.x ? -gap : gap);
             tx = Math.Max(lo, Math.Min(hi, tx));
             if (Math.Abs(r.Top - y) > 900 || Math.Abs(tx - x) > 900 || !Desk.Exposed(o.plat, tx, r.Top)) return false;
@@ -90,7 +90,7 @@ namespace Meong
         {
             if (Cfg.Stay && !o.Cfg.Stay) return o.Begin(this, asked);
             if (Cfg.Stay && !Near(o)) return false;
-            int lo, hi; Bounds2(out lo, out hi); int s = Cfgs.Scale, r = app.Rnd.Next(asked ? 70 : 100);
+            int lo, hi; Bounds2(out lo, out hi); double s = Cfgs.Scale; int r = app.Rnd.Next(asked ? 70 : 100);
             Duet.Act a = r < 30 ? Duet.Act.Box : r < 55 ? Duet.Act.Chase : r < 70 ? Duet.Act.Greet : r < 88 ? Duet.Act.Groom : Duet.Act.Nap;
             if (a == Duet.Act.Chase && (Cfg.Stay || o.Cfg.Stay || hi - lo < 150 * s)) a = Duet.Act.Box;
             return Begin(o, a);
@@ -110,7 +110,7 @@ namespace Meong
 
             public Duet(PetForm a, PetForm b, Act w, long now) { A = a; B = b; What = w; at = now; side = a.x > b.x ? 1 : -1; }
 
-            int Gap { get { return (What == Act.Nap ? 34 : What == Act.Groom ? 23 : 26) * A.Cfgs.Scale; } }
+            double Gap { get { return (What == Act.Nap ? 34 : What == Act.Groom ? 23 : 26) * A.Cfgs.Scale; } }
             /// <summary>Where A should stand: on its own side of B when there is room.</summary>
             public bool Spot(out double to)
             {
@@ -121,7 +121,7 @@ namespace Meong
 
             public int Step(PetForm me, long now, double dt)
             {
-                PetForm o = me == A ? B : A; int s = me.Cfgs.Scale; me.hop = 0; me.duoF = -1; me.duoBub = Bub.None;
+                PetForm o = me == A ? B : A; double s = me.Cfgs.Scale; me.hop = 0; me.duoF = -1; me.duoBub = Bub.None;
                 if (!Met)
                 {
                     if (now - at > 30000) { End(false); return 15; }
@@ -146,7 +146,7 @@ namespace Meong
                 }
             }
 
-            void Run(PetForm me, PetForm o, long now, double dt, int s)
+            void Run(PetForm me, PetForm o, long now, double dt, double s)
             {
                 int lo, hi; me.Bounds2(out lo, out hi); me.duoPose = Pose.Walk; me.duoF = (int)((now + me.seed) / 55 % 4);
                 if ((me == A) == lead)

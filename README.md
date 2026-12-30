@@ -17,7 +17,7 @@ If Windows shows "Windows protected your PC", click **More info**, then **Run an
 
 Meong needs 64-bit Windows 10 or 11 and at least one AI CLI, installed and logged in: Claude Code, Codex or opencode.
 
-- **Update**: close Meong, then run the new installer. Settings, chats and cat memories are kept
+- **Update**: Settings > Meong app > **Check for updates**. Meong downloads the new version from this page and restarts. Settings, chats and cat memories are kept. On 1.4.0 or older: close Meong, then run the new installer
 - **Uninstall**: Windows Settings > Apps. Your data stays unless you tick the box to delete it
 - **Without installing**: download [Meong.exe](https://github.com/loudyowen027/Meong/releases/latest/download/Meong.exe), put it in any folder and open it
 
@@ -43,7 +43,7 @@ The strip on the left shows who is working, idle or asleep. Click another cat to
 
 ### Care and look
 
-Left: the card of a cat, where you feed it and play with it. Right: transparency, color and background image of the chat.
+Left: the card of a cat, where you feed it and play with it. Right: transparency, color and background image of the chat, with sliders for blur and for the field that keeps text readable on it.
 
 <img src="images/card-en.png" width="400" alt="Cat card with fullness, happiness and affection">
 <img src="images/look-en.png" width="400" alt="Chat look settings">
@@ -57,11 +57,14 @@ Cats groom each other, chase the feather wand and nap together.
 ## Features
 
 - **Chat**: click a cat to open or close the chat, Esc to close it. Work goes on in the background. Pin the chat to keep it above other apps
-- **Chat size**: drag the edges, each cat keeps its own size, and one button brings back the default. Maximize (F11) fills the screen: all cats jump into a strip on the left that shows who is working and who is idle. The paw button puts everything back where it was
+- **Chat size**: drag the edges, each cat keeps its own size, and the ⋯ menu brings back the default. Maximize (F11) fills the screen: all cats jump into a strip on the left that shows who is working and who is idle. The paw button puts everything back where it was
 - **Chat as a window**: drag the maximized chat by its top, like any app. Let go at the left or right edge of the screen for half of it, in a corner for a quarter, at the top for all of it. The button at the top right switches between full screen and window, minimize goes to the taskbar. Its edges can be dragged, and so can the line between the cats and the chat (also in full screen, double-click for the default width). It goes behind the app you switch to, and it has a taskbar button
-- **Easy to read**: your messages sit on a colored field, and the commands and files the AI used are folded into one line. Click it to see them
+- **Limits always in view**: the big chat, as a window or full screen, shows what is left of the 5-hour and weekly limit of Claude, when each resets, and when it runs out if you go on like this (an estimate from your average use since the last reset). Click it for the details
+- **Easy to read**: your messages sit on a colored field, and the commands and files the AI used are folded into one line. Click it to see them. Tables, lists and code in the answers are drawn as such, and you choose the font size (8 to 24): Ctrl + and Ctrl -, Ctrl + mouse wheel, `/font`, or the ⋯ menu
+- **Right-click** to copy and paste: a selection, one whole message, or the whole chat
+- **Doodles behind the chat**: no image at hand? Pick a pattern under Settings > Chat look > Doodle or image: cats, paw prints, fish, space, garden or snacks. It adapts to your background color
 - **Images**: paste a screenshot, drop a file on the cat or the chat, or use `/image`
-- **Up to 5 cats**, each with its own name, color, AI, folder and memory. A slider sets their size, from 1x to 12x. They play, groom and nap together
+- **Up to 5 cats**, each with its own name, color, AI, folder and memory. A slider sets their size, from 1x to 12x in steps of 0.1. They play, groom and nap together
 - **Care**: feed, pet and play with a ball or a feather wand
 - **Settings inside the chat**: AI and permissions, cat, look, language. The version is shown on the Meong app row
 - **Status and tokens** (Claude): account, model, limits and context, plus a token saver
@@ -73,7 +76,7 @@ Meong asks before the AI changes files or runs commands, unless you pick another
 
 ## Your data
 
-Settings, chats and cat memories stay in `%LOCALAPPDATA%\Meong`. Messages and images you send go to the AI provider through its own CLI. What a cat remembers about you is sent along too. Meong has no account of its own and uses the login of the CLI.
+Settings, chats and cat memories stay in `%LOCALAPPDATA%\Meong`. Messages and images you send go to the AI provider through its own CLI. What a cat remembers about you is sent along too. Meong has no account of its own and uses the login of the CLI. It contacts GitHub only when you click "Check for updates".
 
 ## Build
 

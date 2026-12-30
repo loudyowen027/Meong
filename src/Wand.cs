@@ -8,13 +8,13 @@ namespace Meong
     {
         public const int WandW = 40, WandH = 36, WandGrip = 3, Lying = 99; public const double WandStep = 0.1, WandFlat = 1.72; // Lying: on the floor instead of hanging
         /// <summary>The feather wand: a short stick, a string and three feathers, turned f steps around the hand.</summary>
-        public static int[] Wand(int f, int scale)
+        public static int[] Wand(int f, double scale)
         {
             bool flat = f == Lying; double gx = flat ? 5 : 20, gy = flat ? WandH - 4 : WandGrip, a = flat ? WandFlat : f * WandStep, h = flat ? a : a * 0.4;
             double hx = gx + Math.Sin(h) * 8, hy = gy + Math.Cos(h) * 8, bx = gx + Math.Sin(a) * 16, by = gy + Math.Cos(a) * 16; Canvas cv = new Canvas();
             cv.Stamp(Line(hx, hy, bx, by, 0.6, 0.6, 10)); cv.Stamp(Line(gx, gy, hx, hy, 1.1, 1.1, 11));
             cv.Stamp(Vane(bx, by, a - 0.55, 9, 4, 5)); cv.Stamp(Vane(bx, by, a + 0.55, 9, 10, 9)); cv.Stamp(Vane(bx, by, a, 13, 2, 3));
-            return Crop(cv, pal, scale, 0, 0, WandW, WandH);
+            return Sprites.Rasterize(cv, pal, scale, 0, 0, WandW, WandH);
         }
         static Canvas Line(double x0, double y0, double x1, double y1, double r0, double r1, int c)
         {
@@ -35,8 +35,8 @@ namespace Meong
     {
         public double X, Y; public bool Held; public Rectangle Area; public long Moved;  // Moved: when the user last made it move; cats lose interest in a feather that hangs still
         const double Reach = 22;                                                         // from the hand to the middle of the feathers
-        bool rest, user = true; double angle, spin, slide, lift, rise, lastX, markX, markY; long last, touched, dropped; int face = -1, scale;
-        int S { get { return app.Cfg.Scale; } }
+        bool rest, user = true; double angle, spin, slide, lift, rise, lastX, markX, markY; long last, touched, dropped; int face = -1; double scale;
+        double S { get { return app.Cfg.Scale; } }
         public double TipX { get { return rest ? X + (5 - Art.WandW / 2 + Math.Sin(Art.WandFlat) * Reach) * S : X + Math.Sin(angle) * Reach * S; } }
         /// <summary>Where the cats gather: under the hand, because the feathers themselves swing with every hit.</summary>
         public double Center { get { return rest ? TipX : X; } }
@@ -50,7 +50,7 @@ namespace Meong
             Area = Screen.FromPoint(new Point(p.FeetX, p.FeetY - 5)).WorkingArea; int dir = p.FeetX > Area.Left + Area.Width / 2 ? -1 : 1;
             X = lastX = p.FeetX + dir * 50 * S; Y = p.FeetY - 40 * S; Release();
         }
-        void Release() { Held = false; rest = false; user = true; Area = Screen.FromPoint(new Point((int)X, (int)Y - Art.WandH * S)).WorkingArea; Y = Math.Min(Y, Area.Bottom); touched = dropped = Moved = app.Now; app.Wake(); }
+        void Release() { Held = false; rest = false; user = true; Area = Screen.FromPoint(new Point((int)X, (int)Y - Sprites.Px(Art.WandH, S))).WorkingArea; Y = Math.Min(Y, Area.Bottom); touched = dropped = Moved = app.Now; app.Wake(); }
 
         /// <summary>A cat hits the feathers.</summary>
         public void Swat(int dir)
@@ -62,7 +62,7 @@ namespace Meong
         /// <summary>Moves the wand and returns how long it can wait until the next step.</summary>
         public int Step(long now)
         {
-            double dt = Math.Max(1, Math.Min(now - last, 60)) / 1000.0, lean = 0; last = now; int s = S;
+            double dt = Math.Max(1, Math.Min(now - last, 60)) / 1000.0, lean = 0; last = now; double s = S;
             if (Held)
             {
                 lean = -(X - lastX) / dt / (700 * s); Area = Screen.FromPoint(new Point((int)TipX, (int)TipY)).WorkingArea;
@@ -80,7 +80,7 @@ namespace Meong
             }
             lastX = X;
             if (!rest) { spin += ((Math.Max(-1, Math.Min(1, lean)) * 0.6 - angle) * 120 - spin * 9) * dt; angle = Math.Max(-0.6, Math.Min(0.6, angle + spin * dt)); } // the feathers lag behind the hand
-            int f = rest ? Art.Lying : (int)Math.Round(angle / Art.WandStep); if (f != face || scale != s) { face = f; scale = s; Look(Art.Wand(f, s), Art.WandW * s, Art.WandH * s); }
+            int f = rest ? Art.Lying : (int)Math.Round(angle / Art.WandStep); if (f != face || scale != s) { face = f; scale = s; Look(Art.Wand(f, s), Sprites.Px(Art.WandW, s), Sprites.Px(Art.WandH, s)); }
             Put(X, Y - lift); if (!Visible) { Show(); Put(X, Y - lift); }
             return rest && slide == 0 ? 200 : 15;
         }
@@ -133,13 +133,13 @@ namespace Meong
             if (w == null || calm || meal != null || app.Now - w.Moved > 5000 || (Cfg.Stay && !Touches(w))) return false; // a cat that stays put only hits what comes close
             return Screen.FromPoint(new Point((int)x, (int)y - 5)).WorkingArea == w.Area;
         }
-        bool Touches(Wand w) { int s = Cfgs.Scale; double up = y - hop - w.TipY; return Math.Abs(w.TipX - x) < 16 * s && up > -6 * s && up < 30 * s; }
+        bool Touches(Wand w) { double s = Cfgs.Scale; double up = y - hop - w.TipY; return Math.Abs(w.TipX - x) < 16 * s && up > -6 * s && up < 30 * s; }
 
         /// <summary>Runs after the feathers, hits them when they are low and jumps when they are high.</summary>
         int Stalk(long now, double dt, bool calm)
         {
             Wand w = app.Wand; if (!Likes(w, calm)) { Go(St.Sit); return 15; }
-            int s = Cfgs.Scale, lo, hi;
+            double s = Cfgs.Scale; int lo, hi;
             if (plat != IntPtr.Zero && !Cfg.Stay && (w.TipX < platR.Left || w.TipX > platR.Right || w.TipY > y + 10 * s)) { plat = IntPtr.Zero; vy = 0; Go(St.Fall); through = true; return 15; } // it is not above this window
             if (Math.Abs(w.TipX - x) > 2) left = w.TipX < x;
             if (Touches(w) && now - lastBat > 700) { Go(St.Paw); return 15; }
@@ -154,7 +154,7 @@ namespace Meong
 
         int Leap(long now, double dt)
         {
-            Wand w = app.Wand; int s = Cfgs.Scale; double u = (now - stateAt) / (double)leapT;
+            Wand w = app.Wand; double s = Cfgs.Scale; double u = (now - stateAt) / (double)leapT;
             if (u >= 1) { nextLeap = now + app.Rnd.Next(250, 900); Go(St.Run); return 15; }
             hop = leapH * 4 * u * (1 - u); if (w == null) return 15;
             int lo, hi; Bounds2(out lo, out hi); double off = Math.Max(-14 * s, Math.Min(14 * s, Spot(w.Center, lo, hi) - w.Center)), to = Math.Max(lo, Math.Min(hi, w.Center + off)), step = 70 * s * dt;

@@ -15,7 +15,7 @@ Kalau muncul "Windows protected your PC": klik **More info**, lalu **Run anyway*
 
 Butuh Windows 10/11 64-bit dan minimal satu CLI AI yang udah terpasang dan login: Claude Code, Codex, atau opencode.
 
-- Update: tutup Meong, jalanin installer yang baru. Setelan, obrolan, dan ingatan kucing tetap ada.
+- Update: Pengaturan > Aplikasi Meong > **Cek update**. Meong download versi baru dari GitHub, terus restart sendiri. Setelan, obrolan, dan ingatan kucing tetap ada. Masih di 1.4.0 atau lebih lama: tutup Meong, jalanin installer yang baru. Meong cuma ngehubungin GitHub pas lo klik cek update.
 - Copot: Settings Windows > Apps. Data tetap ada kecuali lo centang buat dihapus.
 - Tanpa pasang: download [Meong.exe](https://github.com/loudyowen027/Meong/releases/latest/download/Meong.exe), taruh di folder mana aja, buka.
 
@@ -59,10 +59,11 @@ Versi terpasang kelihatan di Pengaturan, di baris Aplikasi Meong. Nomornya diatu
 Build sendiri (hasilnya di `app`): `powershell -ExecutionPolicy Bypass -File build.ps1` (pakai compiler bawaan Windows).
 
 - Klik kucing: buka/tutup chat. Klik di luar atau Esc: tutup (kerjaan tetap lanjut).
-- Pin chat: tombol pin di atas chat, `/pin`, atau klik kanan kucing. Chat tetap kelihatan walau lo buka app lain atau fullscreen, dan bisa digeser dari bagian atasnya. Klik pin lagi: lepas.
-- Ukuran chat: tarik pinggir atau pojoknya (minimal 400x300). Tiap kucing punya ukuran sendiri dan keinget. Balik ke bawaan: tombol di atas chat atau `/ukuran`.
-- Chat satu layar penuh: tombol kotak di atas chat, F11, atau dobel klik bagian atasnya. Semua kucing loncat ke sisi kiri, lengkap sama statusnya (lagi kerja, nunggu izin, nganggur, tidur). Klik kucing lain di situ: pindah ke chat dia. Tombol kotak lagi atau F11: jadi window biasa. Minimize: masuk taskbar. Balik ke kucing jalan-jalan: tombol telapak kaki atau Esc. Buka app lain di layar yang sama juga ngembaliin semuanya. Kodenya: `src\Side.cs`.
+- Pin chat: tombol ⋯ di atas chat > Pin, `/pin`, atau klik kanan kucing. Chat tetap kelihatan walau lo buka app lain atau fullscreen, dan bisa digeser dari bagian atasnya. Klik pin lagi: lepas.
+- Ukuran chat: tarik pinggir atau pojoknya (minimal 400x300). Tiap kucing punya ukuran sendiri dan keinget. Balik ke bawaan: tombol ⋯ di atas chat atau `/ukuran`.
+- Chat satu layar penuh: tombol kotak di atas chat, F11, atau dobel klik bagian atasnya. Semua kucing loncat ke sisi kiri, lengkap sama statusnya (lagi kerja, nunggu izin, nganggur, tidur). Klik kucing lain di situ: pindah ke chat dia. Tombol kotak lagi atau F11: jadi window biasa. Minimize: masuk taskbar. Balik ke kucing jalan-jalan: tombol telapak kaki atau Esc. Buka app lain di layar yang sama: Meong ke belakang app itu dan tetap satu layar penuh, panggil lagi lewat tombolnya di taskbar. Kodenya: `src\Side.cs`.
 - Mode windowed: pas lagi satu layar, tarik bagian atas chat kayak app biasa, deretan kucingnya ikut. Lepas di pinggir kiri/kanan layar: setengah layar. Di pojok: seperempat. Di atas: satu layar lagi. Pinggirnya bisa ditarik buat ngatur ukuran. Garis antara kucing dan chat juga bisa ditarik buat ngatur lebar sidebar (di satu layar penuh juga), dobel klik: balik ke lebar bawaan. Buka app lain: Meong ke belakang app itu (kalau di-pin: tetap di atas), panggil lagi lewat tombolnya di taskbar. F11 atau dobel klik: satu layar penuh. Esc: balik ke chat kecil.
+- Limit selalu kelihatan: di chat besar (windowed atau satu layar penuh) ada sisa limit Claude 5 jam dan mingguan, kapan reset, dan kira-kira habis jam berapa kalau pemakaian lo segini terus (dihitung dari rata-rata sejak reset terakhir). Klik buat lihat detailnya.
 - Kursor jadi tangan kebuka kalau udah nyentuh kucing, dan mengepal pas ditahan atau ditarik.
 - Tarik: pindahin, lepas di atas window atau taskbar. Klik kanan: menu singkat (chat, rawat kucing, pengaturan).
 - Rawat kucing (klik kanan atau `/`): `/makan`, `/bola`, `/bulu`, `/bareng`, `/diam`, `/kartu` (lapar, senang, sayang, kenangan; kebuka di dalam chat), `/ingat`, `/lupa`, `/nama`. Gosok pakai mouse: ngelus. Tiap kucing punya ingatan sendiri di `%LOCALAPPDATA%\Meong\kucing`; yang diingat ikut dikasih tahu ke AI-nya. Kucing yang dihapus bisa dipanggil balik.
@@ -71,13 +72,15 @@ Build sendiri (hasilnya di `app`): `powershell -ExecutionPolicy Bypass -File bui
 - Diam di tempat: klik kanan > "Diam di tempat", per kucing. Dia nggak jalan sendiri, tapi masih bisa disamperin, dan masih ngejar bola yang lo lempar khusus buat dia.
 - Kucingnya maksimal 5 dan itu-itu aja, termasuk yang lagi pergi. "Tambah kucing" manggil balik yang udah dikenal; kucing baru cuma ada kalau belum genap 5, dan langsung ditanya namanya. Ganti nama: klik kanan > "Ganti nama".
 - Isi chat: pesan lo ada di kotak berwarna, jawaban AI polos. Command dan file yang dipakai AI dilipat jadi satu baris, misalnya "► Jalanin 3 command, lihat file 2x". Klik barisnya buat lihat isinya, klik lagi buat nutup.
+- Copas pakai mouse: klik kanan di kolom ketik (potong, salin, tempel, urungkan, pilih semua) atau di isi obrolan (salin yang diblok, salin pesan ini tanpa perlu ngeblok, salin semua obrolan).
 - Kirim gambar ke AI: Ctrl+V (screenshot atau gambar yang disalin), tarik file ke kucing atau ke chat, atau `/gambar`. Maksimal 6 tiap pesan, gambar kecilnya muncul di atas kolom ketik dan bisa dibuang lewat tanda silang. Gambar dikecilin ke 2000 piksel dan data tersembunyi di foto nggak ikut. Bisa di Claude (juga mode "Chat aja"), Codex, dan opencode (kalau modelnya bisa lihat gambar); CLI tambahan cuma teks. File selain gambar: alamatnya ditulis di pesan. Riwayat cuma nyimpen nama gambarnya. Kodenya: `src\Pics.cs`.
 - Tombol di atas chat: tambah kucing, hapus kucing ini, riwayat obrolan, obrolan baru, pengaturan.
 - Obrolan kesimpen otomatis (200 terakhir) di `%LOCALAPPDATA%\Meong\chats`. Buka lagi: tombol riwayat atau `/history`.
-- Pengaturan kebuka di dalam chat, bukan jendela sendiri: tombol gerigi di atas chat, klik kanan kucing > "Pengaturan…", atau `/pengaturan`. Kebagi jadi AI & izin, Kucing (nama, warna, slider ukuran 1x sampai 12x), Kartu kucing, Tampilan chat, Aplikasi Meong, dan Lanjutan (setelan Claude Code). Restart Meong (semua kucing) ada di Aplikasi Meong. Esc: balik satu langkah.
+- Pengaturan kebuka di dalam chat, bukan jendela sendiri: tombol ⋯ di atas chat, klik kanan kucing > "Pengaturan…", atau `/pengaturan`. Kebagi jadi AI & izin, Kucing (nama, warna, slider ukuran 1x sampai 12x, tiap geseran 0,1), Kartu kucing, Tampilan chat, Aplikasi Meong, dan Lanjutan (setelan Claude Code). Restart Meong (semua kucing) ada di Aplikasi Meong. Esc: balik satu langkah.
 - Status kayak di CLI: `/status` (akun, model, server MCP), `/token` (sisa limit, isi konteks, total token obrolan). Ngeceknya nggak makan kuota. Token dan limit cuma kebaca buat Claude.
 - Hemat token (cuma Claude, bawaan nyala): `/hemat` atau tombol di `/token`. Modelnya tetap sama. Yang dikurangi: deskripsi skill panjang, dua tool yang nggak kepakai di Meong, baca file yang nggak perlu, dan obrolan diringkas sebelum lewat 200 ribu token. Kedalaman mikir "Otomatis" jadi sedang; pilihan lo sendiri tetap menang. Berlaku mulai obrolan baru, dan obrolan yang udah jalan nggak berubah. Kodenya: `Saver` di `src\Session.cs`.
-- Tampilan chat: `/tampilan` atau Pengaturan > Tampilan chat. Bisa atur transparansi, warna background (ada pilihan bikin warna sendiri), atau pakai gambar; contohnya langsung kelihatan. Berlaku buat semua kucing; gambarnya disalin ke `%LOCALAPPDATA%\Meong`.
+- Doodle di belakang chat: nggak punya gambar? Pilih pola di Pengaturan > Tampilan chat > Gambar atau doodle: kucing, jejak kaki, ikan, luar angkasa, kebun, atau jajanan. Warnanya nyesuaiin warna background.
+- Tampilan chat: `/tampilan` atau Pengaturan > Tampilan chat. Bisa atur ukuran font (8 sampai 24; juga lewat Ctrl + dan Ctrl -, Ctrl + scroll, `/font`, atau tombol ⋯), transparansi, warna background (ada pilihan bikin warna sendiri), atau pakai gambar (kejelasan dan blur-nya bisa diatur, plus alas di belakang teks biar tetap kebaca di gambar yang gelap-terang); contohnya langsung kelihatan. Berlaku buat semua kucing; gambarnya disalin ke `%LOCALAPPDATA%\Meong`.
 - Gelembung: titik = kerja, `!` = minta izin, centang = selesai, silang = gagal.
 - Jalanin Meong.exe lagi atau dobel klik ikon tray: panggil semua kucing ke layar kursor.
 

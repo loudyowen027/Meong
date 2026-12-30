@@ -158,7 +158,7 @@ namespace Meong
         {
             public Process P; public IntPtr Job; public volatile Stream In;
             public readonly object Lock = new object(), PipeLock = new object(); // Lock: lifetime, PipeLock: stdin writes (may block)
-            public string Ai, Sid, Err, LastText; public bool Result, Ok, Streamed, AnyText, Assistant, Stopped, Dead;
+            public string Ai, Sid, Err, LastText; public bool Result, Ok, Streamed, AnyText, Assistant, Stopped, Dead; public volatile int Lines;
             public readonly StringBuilder StdErr = new StringBuilder();
 
             public void Write(object msg)
@@ -321,7 +321,7 @@ namespace Meong
                     }
                 });
                 string line; StreamReader o = t.P.StandardOutput;
-                while ((line = o.ReadLine()) != null) Line(t, line);
+                while ((line = o.ReadLine()) != null) { t.Lines++; Line(t, line); }
                 t.P.WaitForExit(); code = t.P.ExitCode;
             }
             catch (OperationCanceledException) { }
@@ -345,7 +345,7 @@ namespace Meong
                 if (err.Contains("No conversation found")) { Id = null; err += L.T("\nThe old chat is gone, send your message again to start a new one.", "\nObrolan lama udah nggak ada, kirim ulang buat mulai yang baru."); }
                 if (err == t.LastText) err = "";
             }
-            cur = null; Typing = false; Pending.Clear();
+            cur = null; Typing = false; Pending.Clear(); if (t.Ai == "claude") Quota.Used();
             sink.PermissionChanged();
             sink.Finished(ok, err);
         }
@@ -435,6 +435,7 @@ namespace Meong
                 string id = Json.S(o, "request_id");
                 Post(t, delegate { Pending.RemoveAll(delegate(PermReq r) { return r.Id == id; }); sink.PermissionChanged(); });
             }
+            else if (type == "result" && Json.S(o, "origin", "kind") == "task-notification") Notified(t); // about work an earlier turn left behind, the user's message comes after it
             else if (type == "result")
             {
                 t.Result = true; t.Ok = !Json.B(o, "is_error", false); t.Sid = Json.S(o, "session_id") ?? t.Sid;
@@ -448,6 +449,13 @@ namespace Meong
                 t.CloseIn();
                 Linger(t);
             }
+        }
+
+        /// <summary>The CLI closed a turn of its own. The next one starts at once; only when nothing follows is there nothing left to wait for.</summary>
+        static void Notified(Turn t)
+        {
+            t.Streamed = false; int seen = t.Lines;
+            ThreadPool.QueueUserWorkItem(delegate { Thread.Sleep(20000); if (t.Lines != seen) return; t.Result = t.Ok = true; t.CloseIn(); Linger(t); });
         }
 
         /// <summary>The answer is complete: give the CLI a moment to save, then end anything it left running.</summary>

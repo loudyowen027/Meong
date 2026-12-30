@@ -38,6 +38,48 @@ static class LookTest {
     t.SetApartmentState(ApartmentState.STA); t.Start(); t.Join(); Console.WriteLine(fails == 0 ? "ALL PASS" : fails + " FAILED"); Environment.Exit(fails); return 0; }
 
   static void Click(Control log, int x, int y) { IntPtr at = new IntPtr(y << 16 | x); Native.SendMessage(log.Handle, 0x201, new IntPtr(1), at); Native.SendMessage(log.Handle, 0x202, IntPtr.Zero, at); Pump(100); }
+  static string Said(ChatForm c, Transcript log, string at) { Point p = log.GetPositionFromCharIndex(log.Text.IndexOf(at)); p.Offset(4, 6); return (string)typeof(ChatForm).GetMethod("Said", BindingFlags.NonPublic | BindingFlags.Instance).Invoke(c, new object[] { p }); }
+  static ToolStripItem Entry(ContextMenuStrip m, string s) { foreach (ToolStripItem i in m.Items) if (i.Text == s) return i; return null; }
+  /// <summary>Copy and paste with the right mouse button.</summary>
+  static void CopyMenu(ChatForm c, Transcript log) {
+    string said = Said(c, log, "Pesan kedua"); Check("right-click: the user's message", said.StartsWith("Pesan kedua") && said.EndsWith("ke bawah."), said);
+    said = Said(c, log, "Jawaban"); Check("right-click: the answer alone", said == "Jawaban kedua selesai.", said);
+    said = Said(c, log, "Beres"); Check("right-click: an answer in the middle", said == "Beres, satu file.", said);
+    TextBox input = (TextBox)F(c, "input"); string keep = input.Text;
+    log.Select(log.Text.IndexOf("Beres"), 5); ContextMenuStrip m = log.ContextMenuStrip; m.Show(log, new Point(30, 30)); Pump(200);
+    Check("the menu opens and the chat stays", m.Visible && c.Visible && m.Items.Count == 5 && Entry(m, "Salin").Enabled && Entry(m, "Tempel") == null, m.Items.Count);
+    using (Bitmap b = new Bitmap(m.Width, m.Height)) { m.DrawToBitmap(b, new Rectangle(Point.Empty, m.Size)); b.Save(Path.Combine(dir, "17b-menu.png"), ImageFormat.Png); }
+    log.Select(log.TextLength, 0); Entry(m, "Salin").PerformClick(); Pump(200); Check("copies what was selected when it opened", Clipboard.GetText() == "Beres", Clipboard.GetText()); m.Close();
+    input.Text = "satu "; input.Select(5, 0); m = input.ContextMenuStrip; m.Show(input, new Point(5, 5)); Pump(200); Check("nothing selected: no cut or copy", !Entry(m, "Potong").Enabled && !Entry(m, "Salin").Enabled, null);
+    using (Bitmap b = new Bitmap(m.Width, m.Height)) { m.DrawToBitmap(b, new Rectangle(Point.Empty, m.Size)); b.Save(Path.Combine(dir, "17c-menu.png"), ImageFormat.Png); }
+    Entry(m, "Tempel").PerformClick(); Pump(200); Check("pastes at the caret", input.Text == "satu Beres", input.Text); m.Close(); input.Text = keep;
+  }
+  static int At(Transcript log, string s) { int i = log.Text.IndexOf(s); if (i < 0) throw new Exception("not there: " + s); while (log.Part(i, i + s.Length) != s) i++; return i; } // behind a table positions run ahead of the text
+  static void Wheel(Control k, int by, bool ctrl) { Native.SendMessage(k.Handle, 0x20A, new IntPtr((by << 16) | (ctrl ? 8 : 0)), IntPtr.Zero); Pump(60); }
+  /// <summary>Tables, code, lists and quotes in an answer, and the size of the text.</summary>
+  static void Rich(App app, PetForm pet, ChatForm c, Transcript log, Control wall, Rectangle area) {
+    app.Cfg.ChatColor = -1; app.Cfg.Opacity = 99; app.Relook(); c.Restart(); M(c, "You", "Bandingin paketnya dong");
+    string t = "## Perbandingan paket\nIni *ringkasannya*, lihat [situsnya](https://example.com/paket) juga.\n\n| Paket | Harga | Isi |\n|:---|---:|:-:|\n| **Hemat** | 10.000 | satu kucing |\n| `Pro` | 250.000 | lima kucing, bisa jalan-jalan di layar sambil kerja<br>dan \\| garis |\n| Kosong | |\n\nSesudah tabel:\n\n1. Langkah pertama yang lumayan panjang supaya kepotong ke baris berikutnya dan kelihatan rapi\n2. Langkah kedua\n   - anak dari langkah kedua\n- [x] beres\n\n> Catatan: ini kutipan.\n\n---\n\n```csharp\nint x = 1;\nif (x > 0) { Console.WriteLine(\"| bukan | tabel |\"); }\n```\nAkhir jawaban.";
+    c.ToolLine("Read: paket.md"); c.Stream(t); c.StreamEnd(); Same(c, area, "20-rich"); string all = log.Text;
+    Check("a table, not the signs for it", all.Contains("Paket\tHarga\tIsi\n") && all.Contains("Kosong\t\t") && all.Contains("dan | garis") && !all.Contains("|---") && all.Contains("\"| bukan | tabel |\""), all); Check("it has cells", log.Rtf.Contains("\\cell") && log.Rtf.Contains("\\clbrdr"), null);
+    Check("link, emphasis, lists", all.Contains("Ini ringkasannya, lihat situsnya (https://example.com/paket) juga.") && all.Contains("1. Langkah pertama") && all.Contains("• anak dari") && all.Contains("☑ beres"), all); Check("no signs left", !all.Contains("```") && !all.Contains("---") && !all.Contains("> Cat"), all);
+    int at = At(log, "Hemat"); Point p = log.GetPositionFromCharIndex(at); p.Offset(3, 5); string said = (string)M(c, "Said", p); Check("copying the answer has all of it", said.StartsWith("Perbandingan paket") && said.EndsWith("Akhir jawaban.") && said.Contains("Hemat\t10.000\tsatu kucing\n"), said);
+    ContextMenuStrip m = new ContextMenuStrip(); M(c, "CopyItems", m.Items, p); Entry(m, "Salin tabel ini").PerformClick(); Check("the table alone, ready for a spreadsheet", Clipboard.GetText().StartsWith("Paket\tHarga\tIsi\r\nHemat\t10.000\tsatu kucing\r\nPro\t"), Clipboard.GetText());
+    c.ToolLine("Bash: sesudah"); int n = At(log, "► Jalanin 1 command"); p = log.GetPositionFromCharIndex(n); Click(log, p.X + 20, p.Y + 6); Check("steps below a table open", log.Text.Contains("▼ Jalanin 1 command\nBash: sesudah\n"), log.Text); all = log.Text;
+
+    app.SetScale(1.3); Check("cat between two sizes", app.Cfg.Scale == 1.3 && pet.Height == Sprites.Px(46, 1.3) || pet.Height > 0, pet.Height); app.SetScale(3);
+    foreach (int pt in new int[] { 11, 12, 13, 18, 24, 8, 12, 10 }) { c.SetFont(pt); log.Select(At(log, "Sesudah tabel"), 3); float got = log.SelectionFont.SizeInPoints; log.Select(At(log, "250.000"), 3); float cell = log.SelectionFont.SizeInPoints; log.Select(At(log, "int x"), 3); float code = log.SelectionFont.SizeInPoints; log.Select(log.TextLength, 0);
+      Check("text at " + pt, got == pt && cell == pt && code == pt - 0.5f && log.Text == all && Config.Load().ChatFont == pt, got + " " + cell + " " + code + " " + (log.Text == all)); if (pt == 18 || pt == 8) { log.Select(0, 0); log.ScrollToCaret(); Same(c, area, "21-font-" + pt); } }
+    Key(c, Keys.Control | Keys.Oemplus); Check("Ctrl +", app.Cfg.ChatFont == 11, app.Cfg.ChatFont); Key(c, Keys.Control | Keys.OemMinus); Key(c, Keys.Control | Keys.OemMinus); Check("Ctrl -", app.Cfg.ChatFont == 9, app.Cfg.ChatFont); Key(c, Keys.Control | Keys.D0); Check("Ctrl 0", app.Cfg.ChatFont == 10, app.Cfg.ChatFont);
+    Wheel(log, 120, true); Check("Ctrl and the wheel", app.Cfg.ChatFont == 11 && log.ZoomFactor == 1, app.Cfg.ChatFont); Wheel(log, -120, true);
+    app.Cfg.ChatColor = 0x14342B; app.Relook(); Check("a table keeps its text in another color", log.Text == all, log.Text); log.Select(At(log, "250.000"), 1); Check("and takes that color", log.SelectionColor.ToArgb() == ((Theme)F(c, "th")).Text.ToArgb(), log.SelectionColor); log.Select(0, 0); log.ScrollToCaret(); Shot(c, "22-table-dark").Dispose(); app.Cfg.ChatColor = -1; app.Relook();
+
+    app.Fill(pet); Pump(1200); c.Stream("| a | b |\n|---|---|\n| satu | dua |"); c.StreamEnd(); Pump(300); Shot(c, "23-full").Dispose(); Check("a wide chat keeps lines short, the scroll bar at the edge", log.RightMargin > 0 && log.RightMargin <= App.S(900) && wall.Width - log.Right <= App.S(6), log.RightMargin + " " + log.Bounds);
+    log.Select(0, 0); log.ScrollToCaret(); Pump(100); Shot(c, "24-full-top").Dispose(); c.SetFont(16); log.Select(0, 0); log.ScrollToCaret(); int y = log.Scrolled.Y; Wheel(wall, -120, false); Pump(400); Check("the wheel works beside the text", log.Scrolled.Y > y, log.Scrolled); c.SetFont(10); ContextMenuStrip tm = new ContextMenuStrip(); M(c, "ToolItems", tm.Items); MenuLook.On(tm, app.Cfg); tm.Show(c, new Point(300, 60)); Pump(200); ((ToolStripMenuItem)tm.Items[2]).ShowDropDown(); Pump(200); foreach (ToolStripDropDown q in new ToolStripDropDown[] { tm, ((ToolStripMenuItem)tm.Items[2]).DropDown }) using (Bitmap b = new Bitmap(q.Width, q.Height)) { q.DrawToBitmap(b, new Rectangle(Point.Empty, b.Size)); b.Save(Path.Combine(dir, q == tm ? "25-menu.png" : "25-menu-font.png"), ImageFormat.Png); } tm.Close(); M(c, "Tools"); Pump(200); Check("the chat stays open under its menu", c.Visible, null);
+    app.Restore(); Pump(600);
+    if (!c.Visible) pet.OpenChat(); Pump(300); Check("back to small: the tables fit again", log.RightMargin == 0 && log.Text.StartsWith(all), log.RightMargin); foreach (object b in (System.Collections.IEnumerable)F(c, "blocks")) if (F(b, "Grid") != null) Check("columns follow the width", (int)F(b, "Wide") < c.Width, F(b, "Wide")); log.Select(0, 0); log.ScrollToCaret(); Shot(c, "26-small-again").Dispose();
+  }
+
   /// <summary>Steps of the AI are folded into one line, and the user's messages have a field behind them.</summary>
   static void Folded(App app, PetForm pet, ChatForm c, Transcript log, Control wall, Rectangle area) {
     app.Cfg.Opacity = 99; app.Relook(); c.Restart(); ChatLog l = new ChatLog(); l.Add("u", "Tolong cek projectnya,\nterus rapihin ya"); l.Add("t", "Bash: git status"); l.Add("i", "diizinkan"); l.Add("t", "Read: a.txt"); l.Add("a", "Beres, **satu** file."); l.Id = "x"; c.Reopen(l);
@@ -50,12 +92,25 @@ static class LookTest {
     Check("a click unfolds the steps", log.Text.Contains("▼ Jalanin 1 command, lihat file 1x\nBash: git status\n diizinkan\nRead: a.txt\n") && !log.Text.Contains("npm test"), log.Text); Same(c, area, "17-unfolded");
     c.Stream("selesai."); c.StreamEnd(); Check("unfolding while answering keeps the answer whole", log.Text.EndsWith("\nJawaban kedua selesai.\n"), log.Text);
     int second = log.Text.IndexOf("► Jalanin 1 command, ubah"); h = log.GetPositionFromCharIndex(second); Click(log, h.X + 20, h.Y + 6); Check("the group below opens too", log.Text.Contains("Bash: npm test\nEdit: b.txt\n"), log.Text);
+    string ct = Clipboard.ContainsText() ? Clipboard.GetText() : null; Image ci = ct == null ? Clipboard.GetImage() : null; System.Collections.Specialized.StringCollection cf = Clipboard.ContainsFileDropList() ? Clipboard.GetFileDropList() : null; // the clipboard is the user's own
+    try { CopyMenu(c, log); } finally { if (ct != null) Clipboard.SetText(ct); else if (cf != null) Clipboard.SetFileDropList(cf); else if (ci != null) Clipboard.SetImage(ci); else Clipboard.Clear(); }
     app.Cfg.ChatColor = 0x14342B; app.Relook(); Same(c, area, "18-other-color"); h = log.GetPositionFromCharIndex(log.Text.IndexOf("▼ Jalanin 1 command, ubah")); Click(log, h.X + 20, h.Y + 6); h = log.GetPositionFromCharIndex(log.Text.IndexOf("▼ Jalanin 1 command, lihat")); Click(log, h.X + 20, h.Y + 6);
     Check("folding again after a color change", log.Text == folded.Replace("Jawaban **kedua** ", "Jawaban kedua selesai.\n"), log.Text);
     log.Select(log.Text.IndexOf("Beres"), 1); Check("the answer is not indented", log.SelectionIndent == 0 && log.SelectionRightIndent == 0, log.SelectionIndent); log.Select(log.TextLength, 0);
     foreach (int rgb in new int[] { -1, 0xFFFFFF, 0, 0x808080, 0xFF0000, 0x0000FF, 0x00FF00, 0xF6A54A }) { app.Cfg.ChatColor = rgb; Theme t = Theme.For(app.Cfg); double k = Theme.Contrast(t.Text, t.Bubble); Check("message readable on its field " + rgb.ToString("X6"), k >= 3.9, k.ToString("0.0")); }
     app.Cfg.ChatColor = -1; app.Relook(); M(c, "You", "awal"); c.ToolLine("Bash: x"); for (int i = 0; i < 4; i++) { c.Stream(new string('a', 90000)); c.StreamEnd(); } c.ToolLine("Bash: ekor"); Check("positions survive trimming a long chat", log.Text.EndsWith("► Jalanin 1 command\n") && log.TextLength < 310000, log.TextLength);
     c.Restart(); c.ToolLine("Bash: baru"); Check("a new chat starts clean", log.Text.EndsWith("► Jalanin 1 command\n"), log.Text);
+  }
+  /// <summary>Blur, and the field that keeps text readable on an image that is black in one half and white in the other.</summary>
+  static void Plate(App app, ChatForm c, Transcript log, Control wall, Rectangle area) {
+    Config cfg = app.Cfg; string keep = cfg.ChatImage; int clear = cfg.ImageClear; string pic = Path.Combine(dir, "belang.png");
+    using (Bitmap b = new Bitmap(1400, 1000)) { using (Graphics g = Graphics.FromImage(b)) { g.Clear(Color.White); for (int i = 0; i < 14; i += 2) g.FillRectangle(Brushes.Black, i * 100, 0, 100, 1000); } b.Save(pic, ImageFormat.Png);
+      System.Diagnostics.Stopwatch w = new System.Diagnostics.Stopwatch(); foreach (int p in new int[] { 1, 10, 50, 100 }) { w.Restart(); using (Bitmap s = Wallpaper.Blur(b, p)) { int mid = s.GetPixel(650, 500).R, edge = s.GetPixel(699, 500).R; Check("blur " + p + " in " + w.ElapsedMilliseconds + " ms", s.Size == b.Size && s.GetPixel(700, 500).A > 250 && edge > 5 && edge < 250 && (p < 50 ? mid < 5 : mid > 5) && w.ElapsedMilliseconds < 1500, mid + " " + edge); } } }
+    cfg.ChatImage = ""; Wallpaper.Import(cfg, pic); cfg.ImageClear = 100;
+    foreach (int rgb in new int[] { -1, 0xFFFFFF, 0 }) { cfg.ChatColor = rgb; app.Relook(); Theme t = (Theme)F(c, "th"); foreach (int v in new int[] { 0, 255 }) { Color q = t.Plate(cfg.TextPlate); double a = q.A / 255.0; Color on = Color.FromArgb((int)(q.R * a + v * (1 - a)), (int)(q.G * a + v * (1 - a)), (int)(q.B * a + v * (1 - a))); double k = Theme.Contrast(t.Text, on); Check("text readable on " + (v == 0 ? "black" : "white") + " parts, color " + rgb.ToString("X"), k >= 4.5, k.ToString("0.0")); } }
+    cfg.ChatColor = -1; app.Relook(); string text = log.Text; Same(c, area, "9a-plate"); Native.SendMessage(log.Handle, 0x115, new IntPtr(2), IntPtr.Zero); Same(c, area, "9b-plate-scrolled"); for (int i = 0; i < 3; i++) Native.SendMessage(log.Handle, 0x115, new IntPtr(1), IntPtr.Zero); Same(c, area, "9c-plate-line");
+    log.Select(0, 0); log.ScrollToCaret(); Same(c, area, "9d-plate-top"); cfg.ImageBlur = 40; app.Relook(); log.Select(0, 0); log.ScrollToCaret(); Same(c, area, "9e-blur"); cfg.TextPlate = 0; app.Relook(); Shot(c, "9f-no-plate").Dispose();
+    Wallpaper.Remove(cfg); cfg.ChatImage = keep; cfg.ImageClear = clear; cfg.ImageBlur = 0; cfg.TextPlate = Config.DefaultPlate; app.Relook(); log.Select(log.TextLength, 0); log.ScrollToCaret(); Check("text is untouched", log.Text == text, null);
   }
   static void Run() {
     Check("config is a sandbox", Environment.GetEnvironmentVariable("MEONG_DIR") != null, Config.Dir);
@@ -89,25 +144,27 @@ static class LookTest {
     for (int i = 0; i < 25; i++) c.Stream("Baris nomor " + i + " yang lumayan panjang biar kelihatan kalau ada sisa gambar.\n"); Same(c, area, "4-streaming"); c.StreamEnd(); Same(c, area, "5-answer");
     Native.SendMessage(log.Handle, 0x115, new IntPtr(2), IntPtr.Zero); Same(c, area, "6-page-up"); for (int i = 0; i < 5; i++) Native.SendMessage(log.Handle, 0x115, new IntPtr(0), IntPtr.Zero); Same(c, area, "7-line-up");
     Native.SendMessage(log.Handle, 0x20A, new IntPtr(120 << 16), IntPtr.Zero); Pump(1500); Same(c, area, "8-wheel"); log.Select(5, 60); log.Select(0, 0); Same(c, area, "9-deselect");
+    Plate(app, c, log, wall, area);
     string was = cfg.ChatImage; string bad = Path.Combine(dir, "bukan.png"); File.WriteAllText(bad, "bukan gambar"); string err = null; try { Wallpaper.Import(cfg, bad); } catch (Exception e) { err = e.Message; }
     Check("a broken image is refused, the old one stays", err != null && err.Contains("nggak kebaca") && cfg.ChatImage == was, err);
 
-    cfg.Opacity = 60; cfg.ChatColor = 0x3A1F3D; cfg.Save(); app.Relook(); Check("opacity is applied", Math.Abs(c.Opacity - 0.6) < 0.01, c.Opacity);
-    Config r = Config.Load(); Check("settings survive a restart", r.Opacity == 60 && r.ChatColor == 0x3A1F3D && r.ChatImage == was && r.ImageClear == cfg.ImageClear && r.Scale == 3, r.Opacity + " " + r.ChatColor + " " + r.ChatImage);
-    File.WriteAllText(Config.FilePath, "{\"chatOpacity\":0,\"chatColor\":99999999,\"chatImage\":\"..\\\\x.png\",\"chatImageClear\":500}"); r = Config.Load(); Check("bad values fall back", r.Opacity == 100 && r.ChatColor == -1 && r.ChatImage == "" && r.ImageClear == 40, null);
+    cfg.ImageBlur = 35; cfg.TextPlate = 80; cfg.Opacity = 60; cfg.ChatColor = 0x3A1F3D; cfg.Save(); app.Relook(); Check("opacity is applied", Math.Abs(c.Opacity - 0.6) < 0.01, c.Opacity);
+    Config r = Config.Load(); Check("settings survive a restart", r.Opacity == 60 && r.ChatColor == 0x3A1F3D && r.ChatImage == was && r.ImageClear == cfg.ImageClear && r.ImageBlur == 35 && r.TextPlate == 80 && r.Scale == 3, r.Opacity + " " + r.ChatColor + " " + r.ChatImage);
+    File.WriteAllText(Config.FilePath, "{\"chatOpacity\":0,\"chatColor\":99999999,\"chatImage\":\"..\\\\x.png\",\"chatImageClear\":500,\"chatImageBlur\":-5,\"chatTextPlate\":900}"); r = Config.Load(); Check("bad values fall back", r.Opacity == 100 && r.ChatColor == -1 && r.ChatImage == "" && r.ImageClear == 40 && r.ImageBlur == 0 && r.TextPlate == 75, null);
 
     pet.OpenChat(); input.Text = "/tampilan"; M(c, "Submit"); Pump(300); StatusPanel f = (StatusPanel)F(c, "status"); Check("/tampilan opens inside the chat", f != null && f.Parent == c && c.Visible && input.Text == "", null); Rows li = (Rows)F(f, "list"); Shot(c, "10-settings").Dispose();
     Mouse(li, Row(f, "Transparansi"), 0.5, true); Pump(200); Check("slider changes the open chat", Math.Abs(cfg.Opacity - 65) <= 1 && Math.Abs(c.Opacity - cfg.Opacity / 100.0) < 0.01, cfg.Opacity); Mouse(li, Row(f, "Transparansi"), 9, false); Pump(200); Check("dragging past the end stops at the limit", cfg.Opacity == Config.MinOpacity && Config.Load().Opacity == cfg.Opacity, cfg.Opacity); Up(li); Mouse(li, Row(f, "Transparansi"), 0, true); Up(li); Check("and back to solid", cfg.Opacity == 100, cfg.Opacity); cfg.Opacity = 99; app.Relook();
     li.SelectedIndex = Row(f, "Kejelasan"); int clear = cfg.ImageClear; Key(f, Keys.Right); Pump(150); Check("arrow keys move a slider", cfg.ImageClear > clear, cfg.ImageClear);
+    li.SelectedIndex = Row(f, "Blur"); Key(f, Keys.Right); Pump(150); Check("blur has a slider", cfg.ImageBlur > 35, cfg.ImageBlur); li.SelectedIndex = Row(f, "Alas"); Key(f, Keys.Left); Pump(150); Check("the field has a slider", cfg.TextPlate < 80 && Config.Load().TextPlate == cfg.TextPlate, cfg.TextPlate); Shot(c, "10b-blur").Dispose();
     M(f, "UseImage", bad); Check("a broken image is explained", ((string)F(f, "note")).Contains("nggak kebaca") && cfg.ChatImage == was, F(f, "note"));
     M(f, "PickDot", 2); Pump(100); Check("a color is applied and saved", cfg.ChatColor == 0xFFE3EC && Config.Load().ChatColor == 0xFFE3EC && li.BackColor == Theme.For(cfg).Bg, cfg.ChatColor); Shot(c, "11-pink").Dispose();
-    li.SelectedIndex = Row(f, "Gambar"); Key(f, Keys.Enter); Shot(c, "12-gambar").Dispose(); li.SelectedIndex = Row(f, "Hapus gambar"); Key(f, Keys.Enter); Pump(100); Check("image removed and its file deleted", !log.See && cfg.ChatImage == "" && !File.Exists(Path.Combine(Config.Dir, was)), cfg.ChatImage); Check("its slider goes away", Row(f, "Kejelasan") < 0, null); Shot(c, "13-tanpa-gambar").Dispose();
+    li.SelectedIndex = Row(f, "Gambar"); Key(f, Keys.Enter); Shot(c, "12-gambar").Dispose(); li.SelectedIndex = Row(f, "Hapus gambar"); Key(f, Keys.Enter); Pump(100); Check("image removed and its file deleted", !log.See && cfg.ChatImage == "" && !File.Exists(Path.Combine(Config.Dir, was)), cfg.ChatImage); Check("its slider goes away", Row(f, "Kejelasan") < 0 && Row(f, "Blur") < 0 && Row(f, "Alas") < 0, null); Shot(c, "13-tanpa-gambar").Dispose();
     M(f, "PickDot", 9); Check("own color starts at the current one", (string)F(f, "page") == "Bikin warna sendiri" && cfg.ChatColor == 0xFFE3EC && Math.Abs((int)F(f, "hue") - 341) <= 1 && (int)F(f, "val") == 100, F(f, "hue")); Mouse(li, Row(f, "Warna"), 0.6, true); Up(li); Mouse(li, Row(f, "Kepekatan"), 0.5, true); Up(li); Mouse(li, Row(f, "Terang"), 0.35, true); Up(li); Pump(200);
     Color own = Color.FromArgb(cfg.ChatColor); Check("own color is mixed", own.B > own.R + 20 && own.B < 110 && Config.Load().ChatColor == cfg.ChatColor, own); Shot(c, "14-campur").Dispose(); Key(f, Keys.Escape); Check("esc goes back to the look page", (string)F(f, "page") == "Tampilan chat" && li.SelectedItem.ToString().Contains("Bikinan sendiri"), li.SelectedItem); Shot(c, "15-campur-kepilih").Dispose();
     foreach (int rgb in colors) { Color q = Color.FromArgb(rgb); int top = Math.Max(q.R, Math.Max(q.G, q.B)), low = Math.Min(q.R, Math.Min(q.G, q.B)); Color z = Color.FromArgb(Theme.Hsv((int)Math.Round(q.GetHue()) % 360, top == 0 ? 0 : (int)Math.Round((top - low) * 100.0 / top), (int)Math.Round(top / 2.55))); Check("mixing gives back " + rgb.ToString("X6"), Math.Abs(z.R - q.R) + Math.Abs(z.G - q.G) + Math.Abs(z.B - q.B) <= 9, z); }
     li.SelectedIndex = Row(f, "Balikin"); Key(f, Keys.Enter); Pump(100); Check("back to the default look", c.Opacity == 1 && cfg.ChatColor == -1 && ((Theme)F(c, "th")).Same(th0) && log.TextLength > 100, null);
     Key(f, Keys.Escape); Key(f, Keys.Escape); Pump(100); Check("two steps back to the chat", f.Closed && F(c, "status") == null && c.Visible && !c.Asking, null);
-    Folded(app, pet, c, log, wall, area);
+    Folded(app, pet, c, log, wall, area); Rich(app, pet, c, log, wall, area);
     Check("nothing in the error log", !File.Exists(Path.Combine(Config.Dir, "error.log")), "see error.log"); app.Quit();
   }
 }

@@ -57,16 +57,17 @@ namespace Meong
         }
     }
 
-    enum Kind { Head, Pair, Bar, Act, Note, Page, Back, Opt, Slide, Dots, Show }
+    enum Kind { Head, Pair, Bar, Act, Note, Page, Back, Opt, Slide, Dots, Tiles, Show }
 
     /// <summary>One line of the status panel. Act lines do something: directly, or with a value from Options. Page, Back and Opt lines lead through the settings. Slide and Dots lines are a slider and a row of colors, Show is a sample of the chat.</summary>
     sealed class Line
     {
         public Kind Kind; public string Left = "", Right = "", Small = "", Long; public double Pct; public bool Hot, Switch, On; public string Icon; public int Dot = -1;
-        public bool Can { get { return Kind == Kind.Act || Kind == Kind.Page || Kind == Kind.Back || Kind == Kind.Opt || Kind == Kind.Slide || Kind == Kind.Dots; } }
+        public bool Can { get { return Kind == Kind.Act || Kind == Kind.Page || Kind == Kind.Back || Kind == Kind.Opt || Kind == Kind.Slide || Kind == Kind.Dots || Kind == Kind.Tiles; } }
         public Func<List<Choice>> Options; public Action<string> Run;
-        public int Min, Max; public string Unit; public Func<int> Now; public Action<int> Set; public Func<int, int> Ramp; // of a slider; Ramp: the color at a value, 0xRRGGBB. Long: the full text of a memory, shown with its choices
-        public override string ToString() { return Kind == Kind.Slide ? Left + ": " + Now() + Unit : Left + (Right == "" ? "" : ": " + Right) + (Small == "" ? "" : ", " + Small); } // what screen readers say
+        public int Min, Max, Per = 1; public string Unit; public string Shown { get { return (Now() / (double)Per).ToString(Per > 1 ? "0.0" : "0", L.En ? CultureInfo.InvariantCulture : CultureInfo.GetCultureInfo("id-ID")) + Unit; } } // Per: steps in one whole
+         public Func<int> Now; public Action<int> Set; public Func<int, int> Ramp; // of a slider; Ramp: the color at a value, 0xRRGGBB. Long: the full text of a memory, shown with its choices
+        public override string ToString() { return Kind == Kind.Slide ? Left + ": " + Shown : Left + (Right == "" ? "" : ": " + Right) + (Small == "" ? "" : ", " + Small); } // what screen readers say
     }
 
     /// <summary>The rows of the panel. Sliders and colors need the mouse for themselves, which a normal list would use to move its selection.</summary>
@@ -127,7 +128,7 @@ namespace Meong
             list.Down = Down; list.Drag = Drag; list.Up = delegate { if (drag == null) return; drag = null; if (!Closed) Fill(); chat.Place(); };
             list.MouseMove += delegate(object s, MouseEventArgs e) { int i = list.IndexFromPoint(e.Location); bool on = i >= 0 && i < lines.Count && lines[i].Can; list.Cursor = on ? Cursors.Hand : Cursors.Default; if (on && list.SelectedIndex != i) list.SelectedIndex = i; };
             list.MouseClick += delegate(object s, MouseEventArgs e) { int i = list.IndexFromPoint(e.Location); if (e.Button == MouseButtons.Left && i >= 0) Pick(i); };
-            edit.Visible = false; edit.MaxLength = 24; edit.BorderStyle = BorderStyle.FixedSingle; edit.Leave += delegate { if (!edit.Visible) return; edit.Visible = false; if (!Closed) Fill(); }; list.Controls.Add(edit);
+            edit.Visible = false; edit.MaxLength = 24; edit.BorderStyle = BorderStyle.FixedSingle; edit.Leave += delegate { if (!edit.Visible) return; edit.Visible = false; if (!Closed) Fill(); }; list.Controls.Add(edit); TextMenu.On(edit, app.Cfg);
             Controls.Add(list); Controls.Add(foot); Controls.Add(head);
             wait.Interval = 60; wait.Tick += delegate { Now(); }; beat.Interval = 1000; beat.Tick += delegate { Beat(); }; beat.Start();
             Relook(); tab = open; Words(); Reload();
@@ -184,10 +185,11 @@ namespace Meong
             }
             if (k == Keys.Escape) { if (!Up()) Close(); return true; }
             Line on = tab == 2 && list.SelectedIndex >= 0 && list.SelectedIndex < lines.Count ? lines[list.SelectedIndex] : null;
+            if (on != null && (k == Keys.Left || k == Keys.Right) && on.Kind == Kind.Tiles) { PickTile(TileAt + (k == Keys.Left ? -1 : 1)); return true; }
             if (on != null && (k == Keys.Left || k == Keys.Right) && (on.Kind == Kind.Slide || on.Kind == Kind.Dots))
             {
                 int d = k == Keys.Left ? -1 : 1, n = DotAt + d;
-                if (on.Kind == Kind.Slide) Slide(on, on.Now() + d * Math.Max(1, (on.Max - on.Min) / 20)); else if (n >= 0 && n <= Presets.Length) PickDot(n);
+                if (on.Kind == Kind.Slide) Slide(on, on.Now() + d * (on.Per > 1 ? 1 : Math.Max(1, (on.Max - on.Min) / 20))); else if (n >= 0 && n <= Presets.Length) PickDot(n);
                 return true;
             }
             if ((k == Keys.Left || k == Keys.Back) && Up()) return true;
@@ -226,7 +228,7 @@ namespace Meong
             list.SelectedIndex = i >= 0 ? i : lines.FindIndex(delegate(Line l) { return l.Can && l.Kind != Kind.Back; });
         }
         /// <summary>One step back in the settings; false on the first page.</summary>
-        bool Up() { if (tab != 2 || (page == "" && pick == null)) return false; if (pick != null) Open(page, null, pick.Left); else if (page == PMix) Open(PLook, null, Colors); else Open(page == PFacts || page == PDiary ? PCard : "", null, page); return true; }
+        bool Up() { if (tab != 2 || (page == "" && pick == null)) return false; if (pick != null) Open(page, null, pick.Left); else if (page == PMix) Open(PLook, null, Colors); else if (page == PBack) Open(PLook, null, PBack); else Open(page == PFacts || page == PDiary ? PCard : "", null, page); return true; }
 
         // ---------------------------------------------------------------- data
         /// <summary>Asks the CLI again; what is already on screen stays there until the new answers come in.</summary>
@@ -293,7 +295,7 @@ namespace Meong
             if (sel >= 0 && sel < lines.Count && lines[sel].Can) list.SelectedIndex = sel;
             if (top > 0 && top < lines.Count) list.TopIndex = top;
             list.EndUpdate();
-            foot.ForeColor = error != null && note == null ? th.Error : th.Dim; foot.Text = note ?? error ?? (tab == 2 ? page == "" ? Keys2 : page == PLook || page == PMix ? Keys4 : page == PCard ? Keys5 : page == PDiary ? L.T("Esc back to the card", "Esc balik ke kartu") : page == PFacts ? Keys3 : loading ? L.T("One moment, reading Claude's settings…", "Sebentar, lagi baca setelan Claude…") : Keys3 : loading ? L.T("Getting data from the CLI…", "Lagi ngambil data dari CLI…") : Keys0);
+            foot.ForeColor = error != null && note == null ? th.Error : th.Dim; foot.Text = note ?? error ?? (tab == 2 ? page == "" ? Keys2 : page == PLook || page == PMix || page == PBack ? Keys4 : page == PCard ? Keys5 : page == PDiary ? L.T("Esc back to the card", "Esc balik ke kartu") : page == PFacts ? Keys3 : loading ? L.T("One moment, reading Claude's settings…", "Sebentar, lagi baca setelan Claude…") : Keys3 : loading ? L.T("Getting data from the CLI…", "Lagi ngambil data dari CLI…") : Keys0);
         }
 
         Line Put(Kind k, string left, string right) { Line l = new Line(); l.Kind = k; l.Left = Flat(left); l.Right = Flat(right); lines.Add(l); return l; }
@@ -364,6 +366,7 @@ namespace Meong
         static string PMore { get { return L.T("Advanced", "Lanjutan"); } }
         static string PMix { get { return L.T("Mix your own color", "Bikin warna sendiri"); } }
         static string Colors { get { return L.T("Background color", "Warna background"); } }
+        static string PBack { get { return L.T("Doodle or image", "Gambar atau doodle"); } }
         public static string PLook { get { return L.T("Chat look", "Tampilan chat"); } }
         public static string PCard { get { return L.T("Cat card", "Kartu kucing"); } }
         static string PFacts { get { return L.T("What it knows about you", "Yang diingat soal lo"); } }
@@ -372,7 +375,7 @@ namespace Meong
         const string LangRow = "Language / Bahasa"; // the same in both, so it can be found by someone who does not know the current one
         void Settings()
         {
-            if (pick != null) Choices(); else if (page == PAi) AiPage(); else if (page == PCat) CatPage(); else if (page == PLook) LookPage(); else if (page == PMix) MixPage(); else if (page == PCard) CardPage(); else if (page == PFacts) FactsPage(); else if (page == PDiary) DiaryPage(); else if (page == PApp) AppPage(); else if (page == PMore) MorePage(); else Home();
+            if (pick != null) Choices(); else if (page == PAi) AiPage(); else if (page == PCat) CatPage(); else if (page == PLook) LookPage(); else if (page == PMix) MixPage(); else if (page == PBack) BackPage(); else if (page == PCard) CardPage(); else if (page == PFacts) FactsPage(); else if (page == PDiary) DiaryPage(); else if (page == PApp) AppPage(); else if (page == PMore) MorePage(); else Home();
         }
 
         void Home()
@@ -381,8 +384,8 @@ namespace Meong
             Page("\uE82F", PAi, Cli.Label(k.Ai), k.Ai == "claude" ? L.T("Model, permissions, folder, language, account", "Model, izin, folder kerja, bahasa, akun") : L.T("Change AI, permissions, working folder", "Ganti AI, izin, folder kerja"));
             Page("\uE70F", PCat, k.Name, L.T("Name, color, size, add, remove", "Nama, warna, ukuran, tambah, hapus"));
             Page("\uEB51", PCard, "", L.T("Hunger, mood, feeding, memories", "Lapar, senang, kasih makan, kenangan"));
-            Page("\uE790", PLook, "", L.T("Transparency, color, background image", "Transparansi, warna, gambar background"));
-            Page("\uE770", PApp, Ver.Now, L.T("Start with Windows, language, restart, close", "Nyala bareng Windows, bahasa, restart, tutup"));
+            Page("\uE790", PLook, "", L.T("Font size, transparency, color, doodle or image", "Ukuran font, transparansi, warna, doodle atau gambar"));
+            Page("\uE770", PApp, Ver.Now, L.T("Updates, language, start with Windows, restart", "Update, bahasa, nyala bareng Windows, restart"));
             Page("\uE90F", PMore, "", k.Ai == "claude" ? L.T("For people who know Claude Code", "Buat yang udah biasa pakai Claude Code") : L.T("Open the AI in the terminal", "Buka AI-nya di terminal"));
         }
 
@@ -417,7 +420,7 @@ namespace Meong
             CatCfg k = pet.Cfg; Back(PCat, k.Name);
             Act(L.T("Name", "Nama"), k.Name, L.T("Click, type a new name, then Enter", "Klik, ketik nama baru, terus Enter"), null, delegate { Type(L.T("Name", "Nama"), k.Name, 24, false, delegate(string v) { string e = app.Rename(pet, v); if (e == null) note = L.T("The name is now ", "Sekarang namanya ") + k.Name + "."; return e; }); });
             Act(L.T("Color", "Warna"), Palette.Get(k.Color).Name, "", delegate { return App.Colors(k); }, delegate(string v) { app.SetColor(pet, v); Fill(); }).Dot = Palette.Get(k.Color).C[2];
-            Slider(L.T("Size (all cats)", "Ukuran (semua kucing)"), Config.MinScale, Config.MaxScale, "x", delegate { return app.Cfg.Scale; }, delegate(int v) { app.SetScale(v, drag != null); });
+            Slider(L.T("Size (all cats)", "Ukuran (semua kucing)"), Config.MinScale * 10, Config.MaxScale * 10, "x", delegate { return (int)Math.Round(app.Cfg.Scale * 10); }, delegate(int v) { app.SetScale(v / 10.0, drag != null); }).Per = 10;
             Toggle(L.T("Stay put", "Diam di tempat"), L.T("Doesn't wander around", "Nggak jalan-jalan sendiri"), k.Stay, delegate { app.FlipStay(pet); });
             Toggle(L.T("Hide all cats", "Sembunyiin semua kucing"), L.T("Chat still works from the Meong icon by the clock", "Chat tetap bisa dari ikon Meong di dekat jam"), app.Cfg.HideCats, delegate { app.HideCats(!app.Cfg.HideCats); });
             bool all = App.Adds().Count == 0; Act(AddRow, app.Pets.Count + L.T(" of ", " dari ") + App.MaxCats, all ? L.T("All cats are here", "Semua kucing udah di sini") : L.T("Up to 5, always the same cats", "Maksimal 5, kucingnya itu-itu aja"), all ? (Func<List<Choice>>)null : App.Adds, all ? (Action<string>)null : delegate(string v)
@@ -437,7 +440,8 @@ namespace Meong
         readonly System.Windows.Forms.Timer beat = new System.Windows.Forms.Timer(); string felt;
         string Feel() { Life l = pet.Life; l.Sync(); return Math.Round(l.Full) + "|" + Math.Round(l.Fun) + "|" + Math.Round(l.Love) + "|" + l.Rank + "|" + l.Days + "|" + l.KnowsFav + "|" + l.Facts.Count + "|" + l.Diary.Count + "|" + app.Pets.Count; }
         /// <summary>Keeps the card up to date while the cat eats, plays or gets hungry.</summary>
-        void Beat() { if (!Closed && tab == 2 && page == PCard && pick == null && Feel() != felt) Fill(); }
+        void Beat() { if (!Closed && tab == 2 && pick == null && (page == PCard && Feel() != felt || page == PApp && News != news)) Fill(); }
+        string news; static string News { get { return Updater.Title + Updater.Value + Updater.Tell; } } // the update row, while it checks and downloads
 
         void CardPage()
         {
@@ -479,16 +483,27 @@ namespace Meong
 
         void LookPage()
         {
-            Config g = app.Cfg; bool has = g.ChatImage != ""; Back(PLook, L.T("for all cats", "buat semua kucing")); Put(Kind.Show, L.T("Sample of the chat", "Contoh chat"), "");
+            Config g = app.Cfg; bool has = g.ChatImage != "", drawn = g.ChatDoodle != ""; Back(PLook, L.T("for all cats", "buat semua kucing")); Put(Kind.Show, L.T("Sample of the chat", "Contoh chat"), "");
+            Slider(L.T("Font size", "Ukuran font"), Config.MinFont, Config.MaxFont, " pt", delegate { return g.ChatFont; }, delegate(int v) { g.ChatFont = v; });
             Slider(L.T("Transparency", "Transparansi"), 0, 100 - Config.MinOpacity, "%", delegate { return 100 - g.Opacity; }, delegate(int v) { g.Opacity = 100 - v; });
             Line dots = Put(Kind.Dots, Colors, Names[DotAt]); dots.Run = delegate { Open(PMix, null, null); };
-            Act(L.T("Background image", "Gambar background"), has ? L.T("set", "kepasang") : L.T("none yet", "belum ada"), has ? L.T("Change or remove the image", "Ganti atau hapus gambarnya") : L.T("Choose an image from your PC", "Pilih gambar dari PC lo"), has ? delegate
-            {
-                List<Choice> l = new List<Choice>(); l.Add(new Choice("pick", L.T("Change image", "Ganti gambar"), L.T("Choose another image from your PC", "Pilih gambar lain dari PC lo"), false)); l.Add(new Choice("none", L.T("Remove image", "Hapus gambar"), L.T("Back to the background color", "Balik ke warna background"), false)); return l;
-            } : (Func<List<Choice>>)null, delegate(string v) { if (v == "none") { Wallpaper.Remove(g); Now(); Fill(); } else PickImage(); });
-            if (has) Slider(L.T("Image visibility", "Kejelasan gambar"), 10, 100, "%", delegate { return g.ImageClear; }, delegate(int v) { g.ImageClear = v; });
-            Act(L.T("Reset", "Balikin ke awal"), "", L.T("Default color, image and transparency", "Warna, gambar, dan transparansi bawaan"), null, delegate { Wallpaper.Remove(g); g.ChatColor = -1; g.Opacity = 100; g.ImageClear = Config.DefaultClear; Now(); Fill(); });
+            Act(PBack, drawn ? Doodle.Name(g.ChatDoodle) : has ? L.T("image", "gambar") : L.T("none yet", "belum ada"), L.T("Ready-made doodles, or an image from your PC", "Doodle siap pakai, atau gambar dari PC lo"), null, delegate { Open(PBack, null, null); });
+            if (has || drawn) Clear(drawn);
+            if (has && !drawn) Slider(L.T("Image blur", "Blur gambar"), 0, 100, "%", delegate { return g.ImageBlur; }, delegate(int v) { g.ImageBlur = v; });
+            if (has || drawn) Slider(L.T("Field behind the text", "Alas teks"), 0, 100, "%", delegate { return g.TextPlate; }, delegate(int v) { g.TextPlate = v; });
+            Act(L.T("Reset", "Balikin ke awal"), "", L.T("Default font size, color, image and transparency", "Ukuran font, warna, gambar, dan transparansi bawaan"), null, delegate { Wallpaper.Remove(g); g.ChatDoodle = ""; g.ChatColor = -1; g.ChatFont = Config.DefaultFont; g.Opacity = 100; g.ImageClear = Config.DefaultClear; g.ImageBlur = 0; g.TextPlate = Config.DefaultPlate; Now(); Fill(); });
         }
+
+        /// <summary>What is behind the chat: a doodle or the user's own image.</summary>
+        void BackPage()
+        {
+            Config g = app.Cfg; bool has = g.ChatImage != "", drawn = g.ChatDoodle != ""; Back(PBack, ""); Put(Kind.Show, L.T("Sample of the chat", "Contoh chat"), "");
+            Line tiles = Put(Kind.Tiles, "Doodle", Doodle.Name(g.ChatDoodle)); tiles.Run = delegate { PickTile((TileAt + 1) % (Doodle.Ids.Length + 1)); };
+            if (drawn) Clear(true);
+            Act(has ? L.T("Change image", "Ganti gambar") : L.T("Choose an image", "Pilih gambar"), has && drawn ? L.T("behind the doodle", "ketutup doodle") : "", has ? L.T("Choose another image from your PC", "Pilih gambar lain dari PC lo") : L.T("From your PC", "Dari PC lo"), null, delegate { PickImage(); });
+            if (has) Act(L.T("Remove image", "Hapus gambar"), "", drawn ? L.T("The doodle stays", "Doodle-nya tetap ada") : L.T("Back to the background color", "Balik ke warna background"), null, delegate { Wallpaper.Remove(g); Now(); Fill(); });
+        }
+        void Clear(bool drawn) { Slider(drawn ? L.T("Doodle visibility", "Kejelasan doodle") : L.T("Image visibility", "Kejelasan gambar"), 10, 100, "%", delegate { return app.Cfg.ImageClear; }, delegate(int v) { app.Cfg.ImageClear = v; }); }
 
         void MixPage()
         {
@@ -508,25 +523,30 @@ namespace Meong
         }
         int DotAt { get { int c = app.Cfg.ChatColor, i = Array.IndexOf(Presets, c); return c < 0 ? 0 : i >= 0 ? i + 1 : Presets.Length + 1; } }
         void PickDot(int n) { if (n > Presets.Length) { Open(PMix, null, null); return; } app.Cfg.ChatColor = n == 0 ? -1 : Presets[n - 1]; Now(); Fill(); }
+        int TileAt { get { return Array.IndexOf(Doodle.Ids, app.Cfg.ChatDoodle) + 1; } } // 0 = none
+        void PickTile(int n) { if (n < 0 || n > Doodle.Ids.Length || n == TileAt) return; app.Cfg.ChatDoodle = n == 0 ? "" : Doodle.Ids[n - 1]; Now(); Fill(); }
         void PickImage()
         {
             string file = null;
             chat.Hold(delegate { using (OpenFileDialog d = new OpenFileDialog()) { d.Title = L.T("Choose a background image", "Pilih gambar background"); d.Filter = L.T("Images", "Gambar") + "|*.png;*.jpg;*.jpeg;*.bmp;*.gif"; if (d.ShowDialog(chat) == DialogResult.OK) file = d.FileName; } });
             if (file != null && !Closed) UseImage(file);
         }
-        void UseImage(string file) { try { Wallpaper.Import(app.Cfg, file); note = null; Now(); } catch (Exception e) { note = e.Message; } Fill(); }
+        void UseImage(string file) { try { Wallpaper.Import(app.Cfg, file); app.Cfg.ChatDoodle = ""; note = null; Now(); } catch (Exception e) { note = e.Message; } Fill(); }
 
         bool Down(Point p)
         {
             int i = list.IndexFromPoint(p); if (i < 0 || i >= lines.Count) return false;
-            Line l = lines[i]; Rectangle r = list.GetItemRectangle(i); if ((l.Kind != Kind.Slide && l.Kind != Kind.Dots) || !r.Contains(p)) return false;
+            Line l = lines[i]; Rectangle r = list.GetItemRectangle(i); if ((l.Kind != Kind.Slide && l.Kind != Kind.Dots && l.Kind != Kind.Tiles) || !r.Contains(p)) return false;
             list.SelectedIndex = i;
             if (l.Kind == Kind.Slide) { drag = l; dragIn = r; Drag(p); }
+            else if (l.Kind == Kind.Tiles) { for (int n = 0; n <= Doodle.Ids.Length; n++) if (Rectangle.Inflate(Tile(r, n), S(2), S(6)).Contains(p)) { PickTile(n); break; } }
             else for (int n = 0; n < Names.Length; n++) if (Rectangle.Inflate(Dot(r, n), S(6), S(8)).Contains(p)) { PickDot(n); break; }
             return true;
         }
         void Drag(Point p) { if (drag == null) return; Rectangle t = Track(dragIn); Slide(drag, drag.Min + (int)Math.Round((p.X - t.X) * (double)(drag.Max - drag.Min) / t.Width)); }
         static Rectangle Track(Rectangle row) { return new Rectangle(row.X + S(24), row.Y + S(30), row.Width - S(48), S(6)); }
+        /// <summary>The button of a doodle; 0 = none.</summary>
+        public static Rectangle Tile(Rectangle row, int n) { int all = Doodle.Ids.Length + 1, w = Math.Min(S(56), (row.Width - S(28)) / all), d = Math.Min(S(42), w - S(6)); return new Rectangle(row.X + S(14) + n * w + (w - d) / 2, row.Y + S(28) + (S(42) - d) / 2, d, d); }
         static Rectangle Dot(Rectangle row, int n) { int w = (row.Width - S(28)) / Names.Length; return new Rectangle(row.X + S(14) + n * w + (w - S(24)) / 2, row.Y + S(31), S(24), S(24)); }
 
         void AppPage()
@@ -535,6 +555,7 @@ namespace Meong
             Act(LangRow, L.En ? "English" : "Bahasa Indonesia", L.T("Menus and messages of Meong, not the AI's answers", "Menu dan pesan Meong, bukan jawaban AI-nya"), ChatForm.Langs, delegate(string v) { app.SetLang(v == "en"); Open(PApp, null, LangRow); });
             Toggle(L.T("Start with Windows", "Nyala bareng Windows"), L.T("Meong opens by itself when the PC starts", "Meong kebuka sendiri pas PC dinyalain"), App.AutoStart, delegate { App.AutoStart = !App.AutoStart; });
             Toggle(L.T("Hide during fullscreen apps", "Ngumpet pas ada app fullscreen"), L.T("So it stays out of the way of videos and games", "Biar nggak ganggu pas nonton atau main game"), app.Cfg.HideFullscreen, app.FlipFullscreen);
+            Act(Updater.Title, Updater.Value, Updater.Tell, null, delegate { Updater.Click(app.Ui, app.AskUpdate); if (!Closed) Fill(); }); news = News;
             Act("Restart Meong", "", L.T("All cats close, then open again by themselves", "Semua kucing ditutup, terus kebuka lagi sendiri"), null, delegate { app.Ui.Post(delegate { app.AskRestart(); }, null); });
             Act(L.T("Close Meong", "Tutup Meong"), "", L.T("All cats close too", "Semua kucing ikut ketutup"), null, delegate { app.Ui.Post(delegate { app.AskQuit(); }, null); });
             Put(Kind.Pair, L.T("Meong version", "Versi Meong"), Ver.Now);
@@ -593,7 +614,7 @@ namespace Meong
         void Go(Action a) { Close(); app.Ui.Post(delegate { if (!chat.IsDisposed) a(); }, null); } // for what needs the conversation itself
 
         static string OnOff(bool on) { return on ? L.T("on", "nyala") : L.T("off", "mati"); }
-        static double Num(object o, params string[] path) { JNum v = Json.Get(o, path) as JNum; double d; return v != null && double.TryParse(v.Raw, NumberStyles.Float, CultureInfo.InvariantCulture, out d) ? d : -1; }
+        public static double Num(object o, params string[] path) { JNum v = Json.Get(o, path) as JNum; double d; return v != null && double.TryParse(v.Raw, NumberStyles.Float, CultureInfo.InvariantCulture, out d) ? d : -1; }
         public static string Count(double n) { return n.ToString("#,0", CultureInfo.InvariantCulture).Replace(',', L.En ? ',' : '.'); }
         static string Category(string id, string name)
         {
@@ -623,7 +644,7 @@ namespace Meong
         void Measure(object s, MeasureItemEventArgs e)
         {
             if (e.Index < 0 || e.Index >= lines.Count) return; Line l = lines[e.Index];
-            e.ItemHeight = l.Kind == Kind.Head ? S(34) : l.Kind == Kind.Bar ? S(l.Small == "" ? 36 : 56) : l.Kind == Kind.Page ? S(56) : l.Kind == Kind.Act ? S(l.Small == "" ? 34 : 46) : l.Kind == Kind.Back ? S(40) : l.Kind == Kind.Slide ? S(48) : l.Kind == Kind.Dots ? S(64) : l.Kind == Kind.Show ? S(76) : l.Kind == Kind.Opt ? S(l.Small == "" ? 34 : 46)
+            e.ItemHeight = l.Kind == Kind.Head ? S(34) : l.Kind == Kind.Bar ? S(l.Small == "" ? 36 : 56) : l.Kind == Kind.Page ? S(56) : l.Kind == Kind.Act ? S(l.Small == "" ? 34 : 46) : l.Kind == Kind.Back ? S(40) : l.Kind == Kind.Slide ? S(48) : l.Kind == Kind.Dots ? S(64) : l.Kind == Kind.Tiles ? S(78) : l.Kind == Kind.Show ? S(82) : l.Kind == Kind.Opt ? S(l.Small == "" ? 34 : 46)
                 : l.Kind == Kind.Note ? Math.Min(250, TextRenderer.MeasureText(e.Graphics, l.Left, Font, new Size(list.Width - S(46), 1000), Wrap).Height + S(6)) : S(23);
         }
 
@@ -635,7 +656,7 @@ namespace Meong
             using (BufferedGraphics b = BufferedGraphicsManager.Current.Allocate(e.Graphics, e.Bounds)) // in one go, or the highlight flickers under the mouse
             {
                 using (SolidBrush back = new SolidBrush(th.Bg)) b.Graphics.FillRectangle(back, e.Bounds);
-                if (l.Kind == Kind.Slide) DrawSlide(b.Graphics, e.Bounds, l, sel); else if (l.Kind == Kind.Dots) DrawDots(b.Graphics, e.Bounds, l, sel); else if (l.Kind == Kind.Show) DrawShow(b.Graphics, e.Bounds);
+                if (l.Kind == Kind.Slide) DrawSlide(b.Graphics, e.Bounds, l, sel); else if (l.Kind == Kind.Dots) DrawDots(b.Graphics, e.Bounds, l, sel); else if (l.Kind == Kind.Tiles) DrawTiles(b.Graphics, e.Bounds, l, sel); else if (l.Kind == Kind.Show) DrawShow(b.Graphics, e.Bounds);
                 else if (l.Can) DrawAct(b.Graphics, e.Bounds, l, sel); else DrawInfo(b.Graphics, e.Bounds, l);
                 b.Render();
             }
@@ -665,7 +686,7 @@ namespace Meong
 
         void DrawSlide(Graphics g, Rectangle b, Line l, bool sel)
         {
-            int v = l.Now(); Caption(g, b, l.Left, l.Unit == null ? "" : v + l.Unit, sel); Rectangle t = Track(b); int x = t.X + (int)Math.Round((v - l.Min) * (double)t.Width / (l.Max - l.Min));
+            int v = l.Now(); Caption(g, b, l.Left, l.Unit == null ? "" : l.Shown, sel); Rectangle t = Track(b); int x = t.X + (int)Math.Round((v - l.Min) * (double)t.Width / (l.Max - l.Min));
             if (l.Ramp == null) { Pill(g, t, t.Height, sel ? th.Bg : th.Border, true); if (x - t.X > t.Height) Pill(g, new Rectangle(t.X, t.Y, x - t.X, t.Height), t.Height, th.Accent, true); }
             else
             {
@@ -690,7 +711,19 @@ namespace Meong
             }
         }
 
+        void DrawTiles(Graphics g, Rectangle b, Line l, bool sel)
+        {
+            Caption(g, b, l.Left, l.Right, sel); int at = TileAt;
+            for (int n = 0; n <= Doodle.Ids.Length; n++)
+            {
+                Rectangle r = Tile(b, n); Pill(g, r, S(12), th.Panel, true); Pill(g, r, S(12), n == at ? th.Accent : th.Border, false);
+                if (n == at) { Rectangle o = Rectangle.Inflate(r, -1, -1); Pill(g, o, S(12), th.Accent, false); }
+                if (n == 0) TextRenderer.DrawText(g, "\uE711", signs, r, th.Dim, One | TextFormatFlags.HorizontalCenter); else { int d = r.Width / 6; Doodle.Icon(g, Doodle.Ids[n - 1], Rectangle.Inflate(r, -d, -d), n == at ? th.Accent : th.Text); }
+            }
+        }
+
         /// <summary>A small sample of the chat, because the real one is covered while its look is being set.</summary>
+        Fonts sample;
         void DrawShow(Graphics g, Rectangle b)
         {
             Config c = app.Cfg; Theme t = Theme.For(c); Rectangle r = new Rectangle(b.X + S(14), b.Y + S(3), b.Width - S(28), b.Height - S(9)); Bitmap img = Wallpaper.Get(c);
@@ -699,13 +732,16 @@ namespace Meong
                 g.SetClip(p); using (SolidBrush n = new SolidBrush(t.Bg)) g.FillRectangle(n, r);
                 if (img != null)
                 {
-                    string key = c.ChatImage + c.ImageClear + "|" + c.ChatColor; if (key != shown) { if (show != null) show.Dispose(); show = Wallpaper.Draw(img, r.Size, Theme.Base(c), c.ImageClear / 100.0); shown = key; }
+                    string key = c.ChatDoodle + Theme.Base(c).ToArgb() + "|" + c.ChatImage + c.ImageClear + "|" + c.ImageBlur + "|" + c.ChatColor; if (key != shown) { if (show != null) show.Dispose(); show = Wallpaper.Behind(c, img, r.Size); shown = key; }
                     g.DrawImage(show, r);
                 }
                 g.ResetClip();
             }
-            Pill(g, r, S(12), t.Border, false); Rectangle w = new Rectangle(r.X + S(10), r.Y + S(5), r.Width - S(20), S(19));
-            TextRenderer.DrawText(g, L.T("Meong, can you help me?", "Meong, bantuin gw dong"), bold, w, t.Accent, One); w.Y += S(20); TextRenderer.DrawText(g, L.T("Sure! What do you need?", "Siap! Mau dibantu apa?"), Font, w, t.Text, One); w.Y += S(19); TextRenderer.DrawText(g, L.T("A sample of how your chat will look", "Contoh, nanti chat lo kelihatannya gini"), small, w, t.Dim, One);
+            Pill(g, r, S(12), t.Border, false); if (sample == null || sample.Pt != c.ChatFont) sample = new Fonts(c.ChatFont);
+            Font[] f = { sample.Bold, sample.Text, sample.Small }; string[] s = { L.T("Meong, can you help me?", "Meong, bantuin gw dong"), L.T("Sure! What do you need?", "Siap! Mau dibantu apa?"), L.T("A sample of how your chat will look", "Contoh, nanti chat lo kelihatannya gini") }; Color[] k = { t.Accent, t.Text, t.Dim };
+            int rows = 1, y = f[0].Height; while (rows < 3 && y + f[rows].Height <= r.Height - S(4)) y += f[rows++].Height; // a big font shows fewer lines
+            int tall = y; y = r.Y + (r.Height - y) / 2; if (img != null && c.TextPlate > 0) Pill(g, new Rectangle(r.X + S(5), y - S(2), r.Width - S(10), tall + S(4)), S(8), t.Plate(c.TextPlate), true);
+            for (int i = 0; i < rows; i++) { TextRenderer.DrawText(g, s[i], f[i], new Rectangle(r.X + S(10), y, r.Width - S(20), f[i].Height), k[i], One); y += f[i].Height; }
         }
 
         /// <summary>A row that can be clicked: name and value on top, the explanation below, and a sign for what a click does.</summary>

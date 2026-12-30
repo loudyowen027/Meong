@@ -14,7 +14,7 @@ namespace Meong
         readonly App app; readonly PetForm pet; Theme th;
         readonly Transcript log = new Transcript(); readonly Wall wall; readonly Panel box = new Panel(); readonly Typing input = new Typing(); readonly Shots shots = new Shots();
         readonly Label title = new Caption(), sub = new Caption();
-        readonly Button send, more, fresh, twin, past, del, pin, big, norm, low, roam;
+        readonly Button send, more, fresh, past, pin, big, low, roam;
         readonly Panel head = new Panel(), foot = new Panel(), perm = new Panel();
         readonly Label permTitle = new Label(); readonly TextBox permBox = new TextBox(); readonly Button yes, no, all;
         readonly Timer arm = new Timer();
@@ -22,9 +22,10 @@ namespace Meong
         static string Hint0 { get { return L.T("Enter sends · Shift+Enter new line · / menu · Ctrl+V image", "Enter kirim · Shift+Enter baris baru · / menu · Ctrl+V gambar"); } }
         static string Hint1 { get { return L.T("↑↓ choose · Enter runs · Tab completes · Esc closes the menu", "↑↓ pilih · Enter jalanin · Tab lengkapi · Esc tutup menu"); } }
         readonly ToolTip tips = new ToolTip();
-        readonly Font mono = new Font("Consolas", 9.5f), bold, small = new Font("Segoe UI", 8.25f), gap = new Font("Segoe UI", 6f), h1, icons = new Font("Segoe MDL2 Assets", 10.5f);
+        readonly Font mono = new Font("Consolas", 9.5f), bold, small = new Font("Segoe UI", 8.25f), icons = new Font("Segoe MDL2 Assets", 10.5f);
         readonly List<string> history = new List<string>(); int histAt;
         PermReq asking; StatusPanel status; int streamAt = -1; readonly StringBuilder stream = new StringBuilder(); bool closing;
+        Fonts ty; readonly Timer refit = new Timer(), watch = new Timer(); readonly Gauge gauge = new Gauge(); // ty: the fonts of the conversation, everything around it keeps its own size
         public ChatLog Log = new ChatLog(); public bool Asking; string draft = "";
 
         static int S(int v) { return App.S(v); }
@@ -32,27 +33,27 @@ namespace Meong
         public ChatForm(App a, PetForm p)
         {
             app = a; pet = p; th = Theme.For(a.Cfg); wall = new Wall(a.Cfg);
-            Font = new Font("Segoe UI", 10f); bold = new Font(Font, FontStyle.Bold); h1 = new Font("Segoe UI", 11.5f, FontStyle.Bold);
+            Font = new Font("Segoe UI", 10f); bold = new Font(Font, FontStyle.Bold); ty = new Fonts(a.Cfg.ChatFont);
             AutoScaleMode = AutoScaleMode.None; FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; TopMost = true; KeyPreview = true;
             StartPosition = FormStartPosition.Manual; MinimumSize = new Size(S(MinW), S(MinH)); ClientSize = Fitting(Area.WorkingArea); Text = "Meong chat"; Padding = new Padding(1);
 
             head.Dock = DockStyle.Top; head.Height = S(48);
             title.SetBounds(S(12), S(6), S(168), S(20)); title.Font = bold; title.AutoEllipsis = true; title.UseMnemonic = false;
             sub.SetBounds(S(12), S(26), S(168), S(16)); sub.Font = small; sub.AutoEllipsis = true; sub.UseMnemonic = false;
-            twin = Btn("⧉", S(220)); del = Btn("\uE74D", S(255)); past = Btn("\uE81C", S(290)); pin = Btn("\uE718", S(185)); del.Font = past.Font = pin.Font = icons; fresh = Btn("+", S(325)); more = Btn("\uE713", S(360)); more.Font = icons;
-            low = Btn("\uE921", 0); norm = Btn("\uE73F", 0); big = Btn("\uE922", 0); low.Font = norm.Font = big.Font = icons;
+            past = Btn("\uE81C", 0); fresh = Btn("\uE710", 0); more = Btn("\uE712", 0); pin = Btn("\uE840", 0); past.Font = fresh.Font = more.Font = pin.Font = icons;
+            low = Btn("\uE921", 0); big = Btn("\uE922", 0); low.Font = big.Font = icons;
             roam = Btn("", 0); roam.Paint += Paw; roam.Click += delegate { Hide(); };
-            low.Click += delegate { WindowState = FormWindowState.Minimized; }; norm.Click += delegate { DefaultSize(); }; big.Click += delegate { FlipBig(); };
-            twin.Click += delegate { if (App.Adds().Count == 0) Info(L.T("All cats are already here.", "Semua kucing udah di sini.")); else CatRow(delegate(StatusPanel s) { s.Add1(); }); }; fresh.Click += delegate { pet.NewChat(); input.Focus(); };
-            del.Click += delegate { app.AskRemove(pet); }; past.Click += delegate { History(); };
-            more.Click += delegate { ShowStatus(2, null); };
+            low.Click += delegate { WindowState = FormWindowState.Minimized; }; big.Click += delegate { FlipBig(); };
+            fresh.Click += delegate { pet.NewChat(); input.Focus(); }; past.Click += delegate { History(); }; more.Click += delegate { Tools(); };
             pin.Click += delegate { SetPin(!Pinned); };
             foreach (Control c in new Control[] { head, title, sub }) Movable(c);
             Movable(this); DoubleClick += delegate { if (OnRim()) FlipBig(); };
-            head.Controls.AddRange(new Control[] { title, sub, norm, pin, twin, del, past, fresh, more, roam, low, big });
+            head.Controls.AddRange(new Control[] { title, sub, pin, past, fresh, more, roam, low, big });
+            head.Paint += delegate(object s, PaintEventArgs e) { if (Big) using (Pen n = new Pen(th.Border)) e.Graphics.DrawLine(n, line, S(14), line, S(34)); };
             foreach (Control c in new Control[] { head, title, sub }) c.DoubleClick += delegate { FlipBig(); };
 
-            log.Dock = DockStyle.Fill; log.ReadOnly = true; log.BorderStyle = BorderStyle.None; log.Font = Font;
+            log.Dock = DockStyle.Fill; log.ReadOnly = true; log.BorderStyle = BorderStyle.None; log.Font = input.Font = ty.Text; log.Zoom = delegate(int d) { SetFont(ty.Pt + d); }; wall.Wheel = log;
+            refit.Interval = 150; refit.Tick += delegate { refit.Stop(); Refit(); };
             log.ScrollBars = RichTextBoxScrollBars.Vertical; log.DetectUrls = true; log.TabStop = false;
             log.LinkClicked += OnLink; log.Hot = delegate(Point at) { return Head(at) != null; }; wall.Under = Bubbles;
             log.MouseUp += delegate(object s, MouseEventArgs e) { Block b = e.Button == MouseButtons.Left && log.SelectionLength == 0 ? Head(e.Location) : null; if (b != null) Flip(b); };
@@ -69,6 +70,7 @@ namespace Meong
             foot.Controls.AddRange(new Control[] { box, send, hint });
 
             shots.Dock = DockStyle.Bottom; shots.Font = small; input.Other = Paste;
+            TextMenu.On(input, app.Cfg); TextMenu.On(permBox, app.Cfg); TextMenu.On(log, app.Cfg, CopyItems, delegate { if (status == null) input.Focus(); });
             AllowDrop = true; DragEnter += Offer; DragDrop += delegate(object s, DragEventArgs e) { Give(e.Data, false); };
 
             perm.Dock = DockStyle.Bottom; perm.Height = S(170); perm.Visible = false;
@@ -83,26 +85,27 @@ namespace Meong
             perm.Controls.AddRange(new Control[] { permTitle, permBox, all, no, yes });
             arm.Interval = 600; arm.Tick += delegate { arm.Stop(); yes.Enabled = no.Enabled = all.Enabled = true; }; // no accidental click on a prompt that just popped up
 
+            gauge.Dock = DockStyle.Top; gauge.Visible = false; gauge.Click += delegate { ShowStatus(1, null); }; watch.Interval = 2000; watch.Tick += delegate { Limits(); };
             menu.Dock = DockStyle.Bottom; menu.Visible = false; menu.TabStop = false; menu.BorderStyle = BorderStyle.None; menu.IntegralHeight = false; menu.DrawMode = DrawMode.OwnerDrawFixed; menu.ItemHeight = S(26);
             menu.Font = Font; menu.DrawItem += DrawRow;
             menu.MouseClick += delegate(object s, MouseEventArgs e) { int i = menu.IndexFromPoint(e.Location); input.Focus(); if (i >= 0 && i < rows.Count) Accept(rows[i], true); };
 
-            Controls.Add(wall); Controls.Add(menu); Controls.Add(perm); Controls.Add(shots); Controls.Add(foot); Controls.Add(head);
+            Controls.Add(wall); Controls.Add(menu); Controls.Add(perm); Controls.Add(shots); Controls.Add(foot); Controls.Add(gauge); Controls.Add(head);
             input.KeyDown += OnKey; input.TextChanged += delegate { Suggest(); };
             foreach (Control c in new Control[] { log, permBox, menu }) c.HandleCreated += delegate(object s, EventArgs e) { Bars((Control)s); };
-            bool image = Wallpaper.Get(app.Cfg) != null; log.SetSee(image); wall.Reload(image); Dress(); Opacity = app.Cfg.Opacity / 100.0;
+            bool image = Wallpaper.Get(app.Cfg) != null; log.SetSee(image); wall.Reload(image); Dress(); Links(); Opacity = app.Cfg.Opacity / 100.0;
             Words(); Edged(this); Fit(); SizeLook();
         }
 
         /// <summary>Everything that stays on screen, in the current language. What was already said stays as it is.</summary>
         public void Words()
         {
-            Tip(twin, L.T("Add a cat", "Tambah kucing")); Tip(del, L.T("Remove this cat", "Hapus kucing ini")); Tip(past, L.T("Chat history", "Riwayat obrolan")); Tip(pin, L.T("Pin: the chat stays visible while you use other apps", "Pin: chat tetap kelihatan walau buka app lain"));
-            SizeLook(); Tip(norm, L.T("Back to the default size", "Balik ke ukuran bawaan")); Tip(low, L.T("Minimize", "Kecilin ke taskbar")); Tip(roam, L.T("Let the cats roam (Meong keeps working)", "Balik jadi kucing jalan-jalan (kerjaan tetap lanjut)"));
-            Tip(fresh, L.T("New chat", "Obrolan baru")); Tip(more, L.T("Settings", "Pengaturan")); tips.SetToolTip(all, L.T("Doesn't ask again until this chat ends. Turn off: /permissions", "Nggak nanya lagi sampai obrolan ini selesai. Matiin: /permissions"));
+            Tip(past, L.T("Chat history", "Riwayat obrolan")); Tip(pin, L.T("Unpin this chat", "Lepas pin chat ini"));
+            SizeLook(); Tip(low, L.T("Minimize", "Kecilin ke taskbar")); Tip(roam, L.T("Let the cats roam (Meong keeps working)", "Balik jadi kucing jalan-jalan (kerjaan tetap lanjut)"));
+            Tip(fresh, L.T("New chat", "Obrolan baru")); Tip(more, L.T("Menu: settings, look, font size, and more", "Menu: pengaturan, tampilan, ukuran font, dan lainnya")); tips.SetToolTip(all, L.T("Doesn't ask again until this chat ends. Turn off: /permissions", "Nggak nanya lagi sampai obrolan ini selesai. Matiin: /permissions"));
             log.AccessibleName = L.T("Conversation", "Isi obrolan"); input.AccessibleName = L.T("Message", "Pesan"); menu.AccessibleName = L.T("Command menu", "Menu perintah");
             no.Text = L.T("Deny", "Tolak"); yes.Text = L.T("Allow", "Izinkan"); all.Text = L.T("Allow all in this chat", "Izinkan semua obrolan ini"); hint.Text = menu.Visible ? Hint1 : Hint0;
-            Header(); SendState(); AskTitle(); if (status != null) status.Words();
+            gauge.Words(); Header(); SendState(); AskTitle(); if (status != null) status.Words();
             if (Log.Items.Count == 0 && !pet.S.Busy) { Wipe(); Welcome(); }
         }
         void Tip(Button b, string s) { b.AccessibleName = s; tips.SetToolTip(b, s); }
@@ -115,27 +118,32 @@ namespace Meong
         {
             BackColor = th.Border; ForeColor = th.Text;
             foreach (Control c in new Control[] { head, foot, perm, menu, shots }) c.BackColor = th.Panel;
-            shots.Look = th; shots.Invalidate();
+            shots.Look = gauge.Look = th; shots.Invalidate(); gauge.Invalidate();
             foreach (Control c in new Control[] { wall, log, box, input }) c.BackColor = th.Bg;
             foreach (Control c in new Control[] { log, input, permBox, menu }) c.ForeColor = th.Text;
             foreach (Control c in new Control[] { sub, hint }) c.ForeColor = th.Dim;
-            foreach (Button b in new Button[] { norm, pin, twin, del, past, fresh, more, roam, low, big, no, all }) { b.BackColor = b == no || b == all ? th.Bg : th.Panel; b.ForeColor = th.Text; b.FlatAppearance.MouseOverBackColor = th.Border; }
+            foreach (Button b in new Button[] { pin, past, fresh, more, roam, low, big, no, all }) { b.BackColor = b == no || b == all ? th.Bg : th.Panel; b.ForeColor = th.Text; b.FlatAppearance.MouseOverBackColor = th.Border; }
             foreach (Button b in new Button[] { send, yes }) { b.BackColor = th.Accent; b.ForeColor = th.Bg; b.FlatAppearance.MouseOverBackColor = ControlPaint.Light(th.Accent, 0.2f); }
             PinLook(); permBox.BackColor = th.Code; permTitle.ForeColor = th.Accent;
             foreach (Control c in new Control[] { log, permBox, menu }) if (c.IsHandleCreated) Bars(c);
         }
 
+        /// <summary>Windows picks the color of links by the background color of the text control, which is not painted itself when there is an image.</summary>
+        void Links() { log.BackColor = log.See && app.Cfg.TextPlate > 0 && !th.Dark ? Color.White : th.Bg; }
+
         /// <summary>Applies changed appearance settings to an open chat, including what is already written in it.</summary>
         public void Relook()
         {
-            Theme was = th, now = Theme.For(app.Cfg); bool image = Wallpaper.Get(app.Cfg) != null;
-            if (!now.Same(was) || image != log.See)
+            Theme was = th, now = Theme.For(app.Cfg); bool image = Wallpaper.Get(app.Cfg) != null, size = app.Cfg.ChatFont != ty.Pt;
+            if (size || !now.Same(was) || image != log.See)
             {
-                string rtf = Theme.Recolor(log.Rtf, was, now); th = now; log.SetSee(image); Dress(); log.Rtf = rtf;
-                if (streamAt > log.TextLength) streamAt = log.TextLength;
-                ToEnd();
+                bool end = AtEnd; int top = log.GetCharIndexFromPosition(new Point(1, 1)); string rtf = Theme.Recolor(log.Rtf, was, now); th = now; log.SetSee(image);
+                if (size) { rtf = Fonts.Resize(rtf, ty.Pt, app.Cfg.ChatFont); ty = new Fonts(app.Cfg.ChatFont); log.Font = input.Font = ty.Text; Fit(); }
+                Dress(); log.Rtf = rtf; if (streamAt > log.TextLength) streamAt = log.TextLength;
+                if (size) { foreach (Block b in blocks) b.Wide = 0; Refit(); }
+                if (end || !size) ToEnd(); else ScrollTo(top);
             }
-            wall.Reload(image); Opacity = app.Cfg.Opacity / 100.0; if (status != null) status.Relook();
+            Links(); wall.Reload(image); Opacity = app.Cfg.Opacity / 100.0; if (status != null) status.Relook();
         }
 
         /// <summary>Keeps the chat open while a window of Windows itself, like the file picker, has the focus.</summary>
@@ -155,11 +163,11 @@ namespace Meong
         void Corners() { int round = Big ? 1 : 2; if (Big && Icon != app.Face) Icon = app.Face; Native.DwmSetWindowAttribute(Handle, 33, ref round, 4); }
         protected override void OnDeactivate(EventArgs e) { base.OnDeactivate(e); if (!closing && !Asking && !Pinned && app.Max == null) Hide(); } // filling the screen: see App.Yield; while switching cats Maximize hides the old chat, hiding it here could hand the focus to another app
         protected override void OnFormClosing(FormClosingEventArgs e) { if (!closing && e.CloseReason == CloseReason.UserClosing) { e.Cancel = true; if (app.Parked && Big) app.Restore(); Hide(); } base.OnFormClosing(e); }
-        protected override void OnVisibleChanged(EventArgs e) { base.OnVisibleChanged(e); if (!Visible && status != null) status.Close(); app.Wake(); }
+        protected override void OnVisibleChanged(EventArgs e) { base.OnVisibleChanged(e); if (!Visible && status != null) status.Close(); Limits(); app.Wake(); }
         /// <summary>Only after the window is really hidden the screen goes back to normal: changing its styles while it is hiding leaves a dead picture of the chat on the screen.</summary>
         protected override void SetVisibleCore(bool v) { base.SetVisibleCore(v); if (!v && !closing && Big) app.Restore(); }
-        protected override bool ProcessCmdKey(ref Message m, Keys k) { if (menu.Visible && k == Keys.Escape) { CloseMenu(); Undraft(); return true; } if (menu.Visible && k == Keys.Tab) { Accept(rows[Math.Max(0, menu.SelectedIndex)], false); return true; } if (k == Keys.F11) { FlipBig(); return true; } if (k == Keys.Escape) { if (Big) app.Restore(); else Hide(); return true; } if ((k == (Keys.Control | Keys.V) || k == (Keys.Shift | Keys.Insert)) && status == null && Paste()) return true; return base.ProcessCmdKey(ref m, k); }
-        public void ForceClose() { closing = true; arm.Dispose(); Close(); Dispose(); }
+        protected override bool ProcessCmdKey(ref Message m, Keys k) { if (menu.Visible && k == Keys.Escape) { CloseMenu(); Undraft(); return true; } if (menu.Visible && k == Keys.Tab) { Accept(rows[Math.Max(0, menu.SelectedIndex)], false); return true; } if (k == Keys.F11) { FlipBig(); return true; } if (FontKey(k)) return true; if (k == Keys.Escape) { if (Big) app.Restore(); else Hide(); return true; } if ((k == (Keys.Control | Keys.V) || k == (Keys.Shift | Keys.Insert)) && status == null && Paste()) return true; return base.ProcessCmdKey(ref m, k); }
+        public void ForceClose() { closing = true; arm.Dispose(); refit.Dispose(); watch.Dispose(); Close(); Dispose(); }
 
         Button Btn(string text, int x)
         {
@@ -171,7 +179,7 @@ namespace Meong
         public void Header()
         {
             title.Text = pet.Cfg.Name + " · " + Cli.Label(pet.Cfg.Ai);
-            sub.Text = pet.ModeText + " · " + pet.Cfg.Folder;
+            sub.Text = pet.ModeText + " · " + pet.Cfg.Folder; Limits();
         }
 
         // ---------------------------------------------------------------- size
@@ -193,22 +201,37 @@ namespace Meong
         void SizeLook()
         {
             bool all = Big && !app.Windowed; big.Text = all ? "\uE923" : "\uE922"; Tip(big, all ? L.T("Make it a window (F11)", "Jadiin window (F11)") : L.T("Fill the screen, cats on the left (F11)", "Satu layar penuh, kucing di kiri (F11)"));
-            low.Visible = roam.Visible = Big; norm.Visible = Custom && !Big; Heads();
+            low.Visible = roam.Visible = Big; pin.Visible = Pinned; Heads(); head.Invalidate(); Limits();
         }
+        List<Limit> seen; int minute;
+        /// <summary>What is left of the limits of the account, only in the big chat and only for Claude. Reads and repaints when it is time.</summary>
+        void Limits()
+        {
+            if (closing) return; bool on = Big && pet.Cfg.Ai == "claude" && (Quota.All == null || Quota.All.Count > 0);
+            if (on != gauge.Visible && (Visible || !on)) { bool end = AtEnd; gauge.Visible = on; if (end) ToEnd(); }
+            bool run = Big && Visible && pet.Cfg.Ai == "claude"; if (watch.Enabled != run) watch.Enabled = run; if (!run || Folded) return;
+            Quota.Load(pet.Cfg, app.Ui); int m = DateTime.Now.Minute; if (seen == Quota.All && m == minute) return; seen = Quota.All; minute = m; gauge.Invalidate();
+        }
+        int line;
         void Heads()
         {
-            int x = head.Width - S(38), step = head.Width < S(440) ? S(30) : S(35);
-            foreach (Button b in new Button[] { big, low, roam, more, fresh, past, del, twin, pin, norm }) { if ((b == low || b == roam) && !Big || b == norm && (!Custom || Big)) continue; b.Left = x; x -= step; }
-            title.Width = sub.Width = Math.Max(S(40), x + step - S(16));
+            int x = head.Width - S(38), step = S(35), left = head.Width;
+            foreach (Button b in new Button[] { big, low, roam, more, fresh, past, pin })
+            {
+                if ((b == low || b == roam) && !Big || b == pin && !Pinned) continue;
+                if (b == more && Big) { line = x + S(26); x -= S(9); } // the buttons of the window stand apart
+                b.Left = left = x; x -= step;
+            }
+            title.Width = sub.Width = Math.Max(S(40), left - S(16));
         }
         /// <summary>The margin on both sides of a chat this wide, also for the settings in it.</summary>
-        public static int Gutter(int width) { return Math.Max(0, Math.Min(S(48), (width - S(760)) / 2)); }
+        public static int Gutter(int width) { return Math.Max(0, Math.Max(Math.Min(S(48), (width - S(760)) / 2), (width - S(900)) / 2)); }
         /// <summary>Everything that doesn't follow the size by itself. Wide chats leave a margin beside the text.</summary>
         void Fit()
         {
             if (low == null || foot.Width == 0) return;
-            int w = Inner.Width, m = Gutter(w), col = w - 2 * m, tall = Big && Inner.Height >= S(500) ? S(50) : 0; Heads();
-            wall.Padding = new Padding(m + S(12), S(8), m + S(4), S(4)); shots.Inset = m; shots.Invalidate();
+            int w = Inner.Width, m = Gutter(w), col = w - 2 * m, tall = (Big && Inner.Height >= S(500) ? S(50) : 0) + Math.Max(0, 2 * ty.Text.Height - S(40)); Heads();
+            wall.Padding = new Padding(m + S(12), S(8), S(4), S(4)); log.RightMargin = m > 0 ? col - S(16) - SystemInformation.VerticalScrollBarWidth : 0; if (blocks.Exists(delegate(Block b) { return b.Grid != null && b.Wide != Column; })) { refit.Stop(); refit.Start(); } shots.Inset = gauge.Inset = m; shots.Invalidate(); gauge.Invalidate();
             foot.Height = S(84) + tall; box.SetBounds(m + S(10), S(9), col - S(98), S(50) + tall); input.SetBounds(S(8), S(6), box.Width - S(14), S(40) + tall);
             send.SetBounds(m + col - S(80), S(9), S(70), S(50) + tall); hint.SetBounds(m + S(10), S(63) + tall, col - S(18), S(16));
             permTitle.SetBounds(m + S(12), S(8), col - S(22), S(20)); permBox.SetBounds(m + S(12), S(32), col - S(22), S(94));
@@ -288,7 +311,7 @@ namespace Meong
         }
         void PinLook()
         {
-            pin.Text = Pinned ? "\uE840" : "\uE718"; pin.ForeColor = Pinned ? th.Accent : th.Text; pin.BackColor = Pinned ? th.Border : th.Panel;
+            pin.ForeColor = th.Accent; pin.Visible = Pinned; Heads();
             foreach (Control c in new Control[] { head, title, sub }) c.Cursor = Pinned ? Cursors.SizeAll : Cursors.Default;
         }
         // a pinned chat is moved by its title bar, and so is a big one
@@ -320,7 +343,7 @@ namespace Meong
             {
                 // no room above: sit beside the cat instead
                 py = Math.Max(wa.Top + S(4), Math.Min(wa.Bottom - Height - S(4), at.Y - Height / 2));
-                int off = 22 * app.Cfg.Scale;
+                int off = Sprites.Px(22, app.Cfg.Scale);
                 px = at.X + off + Width < wa.Right ? at.X + off : at.X - off - Width;
             }
             Location = new Point(Math.Max(wa.Left + S(4), Math.Min(wa.Right - Width - S(4), px)), py);
@@ -417,6 +440,7 @@ namespace Meong
             l.Add(Cmd(L.T("look", "tampilan"), L.T("Transparency, color, background image", "Transparansi, warna, dan gambar background chat"), null, delegate { app.Ui.Post(delegate { if (!closing) ShowStatus(2, StatusPanel.PLook); }, null); }, "look", "tampilan", "background", "latar", "transparan"));
             l.Add(Cmd("pin", Pinned ? L.T("Unpin, the chat goes back to the cat", "Lepas pin, chat balik ke kucing") : L.T("Chat stays visible while you use other apps", "Chat tetap kelihatan walau buka app lain"), null, delegate { SetPin(!Pinned); }, "unpin", "tempel"));
             l.Add(Cmd(L.T("size", "ukuran"), L.T("Size of this chat, or fill the screen", "Ukuran chat ini, atau satu layar penuh"), Sizes, SetSize, "size", "ukuran", "maximize", "fullscreen"));
+            l.Add(Cmd("font", L.T("Font size of the chat (Ctrl + and Ctrl -)", "Ukuran font chat (Ctrl + dan Ctrl -)"), FontSizes, delegate(string v) { SetFont(int.Parse(v)); }, "huruf", "zoom"));
             if (!k.Ai.StartsWith("custom:")) l.Add(Cmd("permissions", L.T("Set what the AI may do", "Atur izin AI"), Modes, SetIzin, "izin"));
             l.Add(Cmd("status", L.T("Account, model and MCP servers", "Akun, model, dan server MCP"), null, delegate { Later(0, null); }));
             l.Add(Cmd("token", L.T("Tokens of this chat, limits left", "Token obrolan ini dan sisa limit"), null, delegate { Later(1, null); }, "limit"));
@@ -449,6 +473,42 @@ namespace Meong
             List<Choice> l = new List<Choice>(new Choice[] { new Choice("full", L.T("full", "penuh"), L.T("Fills the screen, the cats sit on the left (F11)", "Satu layar, kucing pindah ke kiri (F11)"), Big && !app.Windowed), new Choice("default", L.T("default", "bawaan"), L.T("The size it came with", "Ukuran awal"), !Big && !Custom) });
             if (Custom) l.Add(new Choice("own", L.T("own", "sendiri"), L.T("The size you gave it", "Ukuran yang lo atur"), !Big)); l[0].Find = "full\npenuh\nmax"; l[1].Find = "default\nbawaan"; return l;
         }
+        static List<Choice> FontSizes(int now) { List<Choice> l = new List<Choice>(); foreach (int n in new int[] { 8, 9, 10, 11, 12, 13, 14, 16, 18, 20, 24 }) l.Add(new Choice(n.ToString(), n + " pt", n == Config.DefaultFont ? L.T("default", "bawaan") : "", n == now)); return l; }
+        List<Choice> FontSizes() { return FontSizes(app.Cfg.ChatFont); }
+        public void SetFont(int pt) { pt = Math.Max(Config.MinFont, Math.Min(Config.MaxFont, pt)); if (pt == app.Cfg.ChatFont) return; app.Cfg.ChatFont = pt; app.Cfg.Save(); app.Relook(); }
+        bool FontKey(Keys k)
+        {
+            if ((k & Keys.Modifiers & ~Keys.Shift) != Keys.Control) return false; Keys c = k & Keys.KeyCode;
+            if (c == Keys.Oemplus || c == Keys.Add) SetFont(ty.Pt + 1); else if (c == Keys.OemMinus || c == Keys.Subtract) SetFont(ty.Pt - 1); else if (c == Keys.D0 || c == Keys.NumPad0) SetFont(Config.DefaultFont); else return false;
+            return true;
+        }
+
+        // ---------------------------------------------------------------- the menu at the top: everything that isn't needed all the time, by name
+        int shut = Environment.TickCount - 1000;
+        void Tools()
+        {
+            if (Environment.TickCount - shut < 250) return; // this click just closed the menu
+            ContextMenuStrip m = new ContextMenuStrip(); ToolItems(m.Items); MenuLook.On(m, app.Cfg);
+            m.Closed += delegate { shut = Environment.TickCount; app.Ui.Post(delegate { m.Dispose(); }, null); };
+            m.Show(more, new Point(more.Width, more.Height + S(2)), ToolStripDropDownDirection.BelowLeft);
+        }
+        void ToolItems(ToolStripItemCollection c)
+        {
+            App.Item(c, L.T("Settings…", "Pengaturan…"), false, delegate { ShowStatus(2, null); });
+            App.Item(c, L.T("Chat look…", "Tampilan chat…"), false, delegate { ShowStatus(2, StatusPanel.PLook); });
+            ToolStripMenuItem f = App.Item(c, L.T("Font size", "Ukuran font") + " (" + ty.Pt + ")", false, null); ToolStripItemCollection s = f.DropDownItems;
+            Keyed(App.Item(s, L.T("Bigger", "Gedein"), false, delegate { SetFont(ty.Pt + 1); }), "Ctrl +").Enabled = ty.Pt < Config.MaxFont; Keyed(App.Item(s, L.T("Smaller", "Kecilin"), false, delegate { SetFont(ty.Pt - 1); }), "Ctrl -").Enabled = ty.Pt > Config.MinFont;
+            Keyed(App.Item(s, L.T("Default", "Bawaan"), false, delegate { SetFont(Config.DefaultFont); }), "Ctrl 0").Enabled = ty.Pt != Config.DefaultFont; s.Add("-");
+            foreach (Choice o in FontSizes()) { int n = int.Parse(o.Id); App.Item(s, o.Label, o.On, delegate { SetFont(n); }); }
+            c.Add("-");
+            App.Item(c, L.T("Pin: stays on top of other apps", "Pin: tetap kelihatan di atas app lain"), Pinned, delegate { SetPin(!Pinned); });
+            if (Custom && !Big) App.Item(c, L.T("Back to the default size", "Balik ke ukuran bawaan"), false, DefaultSize);
+            c.Add("-");
+            App.Item(c, L.T("Add a cat…", "Tambah kucing…"), false, AddCat);
+            App.Item(c, L.T("Remove ", "Hapus ") + pet.Cfg.Name + "…", false, delegate { app.AskRemove(pet); });
+        }
+        static ToolStripMenuItem Keyed(ToolStripMenuItem m, string keys) { m.ShortcutKeyDisplayString = keys; return m; }
+        void AddCat() { if (App.Adds().Count == 0) Info(L.T("All cats are already here.", "Semua kucing udah di sini.")); else CatRow(delegate(StatusPanel s) { s.Add1(); }); }
         void SetSize(string v) { app.Ui.Post(delegate { if (closing) return; if (v == "full") app.Fill(pet); else if (v == "default") DefaultSize(); else app.Restore(); }, null); }
         public static List<Choice> Langs() { return new List<Choice>(new Choice[] { new Choice("en", "English", "", L.En), new Choice("id", "Bahasa Indonesia", "", !L.En) }); }
         public List<Choice> Models(bool old)
@@ -592,10 +652,10 @@ namespace Meong
             {
                 foreach (string[] i in c.Items)
                     if (i[0] == "u") You(i[1]);
-                    else if (i[0] == "a") { Add("\n", th.Text, Font, th.Bg); Markdown(i[1]); }
+                    else if (i[0] == "a") { Add("\n", th.Text, ty.Text, th.Bg); Markdown(i[1]); }
                     else if (i[0] == "t") Step(i[1]);
                     else if (i[0] == "i" && (i[1] == "allowed" || i[1] == "diizinkan") && Group() != null) Step(" " + i[1]);
-                    else Add((i[0] == "e" ? "\n" : "  ") + i[1] + "\n", i[0] == "e" ? th.Error : th.Dim, i[0] == "e" ? Font : small, th.Bg);
+                    else Add((i[0] == "e" ? "\n" : "  ") + i[1] + "\n", i[0] == "e" ? th.Error : th.Dim, i[0] == "e" ? ty.Text : ty.Small, th.Bg);
             }
             finally { Native.SendMessage(log.Handle, 0xB, new IntPtr(1), IntPtr.Zero); log.Repaint(); }
             Info(c.Id == null ? L.T("\nThe CLI didn't get to save this chat, so you can only read it. Your next message starts from scratch.", "\nCLI-nya nggak sempat nyimpen obrolan ini, jadi isinya cuma bisa dibaca. Pesan berikutnya mulai dari nol.")
@@ -630,7 +690,7 @@ namespace Meong
         {
             bool yes = false; Hold(delegate { yes = Prompt.Yes(app.Cfg, this, s); }); return yes;
         }
-        public void Info(string s) { Add(s + "\n", th.Dim, small, th.Bg); }
+        public void Info(string s) { Block b = new Block(); b.Note = true; b.At = log.TextLength; Add(s + "\n", th.Dim, ty.Small, th.Bg); b.Len = log.TextLength - b.At; blocks.Add(b); }
 
         void Add(string s, Color c, Font f, Color back)
         {
@@ -643,36 +703,68 @@ namespace Meong
             if (back == th.Bg) log.NoFill(); else log.SelectionBackColor = back; // no fill keeps a background image visible
             log.SelectedText = s;
         }
+        /// <summary>The end of the conversation is on screen.</summary>
+        bool AtEnd { get { return log.GetCharIndexFromPosition(new Point(1, log.ClientSize.Height - 1)) >= log.TextLength - 2; } }
+        void ScrollTo(int at) { Point p = log.Scrolled; p.Y = Math.Max(0, p.Y + log.GetPositionFromCharIndex(at).Y); log.Scrolled = p; }
+        /// <summary>How wide a line of the conversation can be.</summary>
+        int Column { get { return log.RightMargin > 0 ? log.RightMargin : log.Width - SystemInformation.VerticalScrollBarWidth; } }
         void ToEnd() { if (Visible) { log.Select(log.TextLength, 0); log.ScrollToCaret(); } }
 
         // ---------------------------------------------------------------- your messages (on a colored field) and the steps of the AI (folded)
-        /// <summary>A part of the transcript that is more than text. Steps = null: a message of the user.</summary>
-        sealed class Block { public int At, Len, Head; public List<string> Steps; public bool Open; }
+        /// <summary>A part of the transcript that is more than text: a message of the user, steps, a note of Meong itself, or something inside an answer (Code, Quote, Rule, Grid).</summary>
+        sealed class Block { public int At, Len, Head, Wide; public List<string> Steps; public bool Open, Note, Code, Quote, Rule; public Grid Grid; public bool Inside { get { return Code || Quote || Rule || Grid != null; } } }
         readonly List<Block> blocks = new List<Block>();
 
         void Wipe() { blocks.Clear(); streamAt = -1; stream.Length = 0; log.Clear(); }
 
         void You(string s)
         {
-            Add("\n", th.Text, Font, th.Bg); Block b = new Block(); b.At = log.TextLength;
-            log.SelectionIndent = S(12); log.SelectionRightIndent = S(18); Add(s.Replace("\r\n", "\n") + "\n", th.Text, Font, th.Bg); b.Len = log.TextLength - b.At; blocks.Add(b);
-            log.SelectionIndent = log.SelectionRightIndent = 0; Add("\n", th.Dim, gap, th.Bg);
+            Add("\n", th.Text, ty.Text, th.Bg); Block b = new Block(); b.At = log.TextLength;
+            log.SelectionIndent = S(12); log.SelectionRightIndent = S(18); Add(s.Replace("\r\n", "\n") + "\n", th.Text, ty.Text, th.Bg); b.Len = log.TextLength - b.At; blocks.Add(b);
+            log.SelectionIndent = log.SelectionRightIndent = 0; Add("\n", th.Dim, ty.Gap, th.Bg);
         }
 
-        /// <summary>Paints the fields behind the user's messages. Positions are asked from the transcript, so they follow scrolling and wrapping.</summary>
+        /// <summary>Paints the fields behind the user's messages and code, and the lines of quotes and rules. Positions are asked from the transcript, so they follow scrolling and wrapping.</summary>
         void Bubbles(Graphics g)
         {
-            if (blocks.Count == 0 || !log.IsHandleCreated) return;
+            if (!log.IsHandleCreated) return;
             g.SetClip(new Rectangle(0, log.Top, wall.Width, log.Height)); g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-            using (SolidBrush bar = new SolidBrush(th.Accent))
+            if (log.See && app.Cfg.TextPlate > 0) Plates(g);
+            using (SolidBrush bar = new SolidBrush(th.Accent), soft = new SolidBrush(th.Border))
                 foreach (Block b in blocks)
                 {
-                    if (b.Steps != null) continue;
-                    int y = log.GetPositionFromCharIndex(b.At).Y, end = log.GetPositionFromCharIndex(b.At + b.Len - 1).Y + Font.Height; if (end < -S(8) || y > log.Height + S(8)) continue;
-                    Rectangle r = new Rectangle(log.Left, log.Top + y - S(5), log.ClientSize.Width - S(6), end - y + S(10));
-                    StatusPanel.Pill(g, r, S(12), th.Bubble, true); g.FillRectangle(bar, r.X, r.Y + S(6), S(3), r.Height - S(12));
+                    if (b.Steps != null || b.Note || b.Grid != null) continue; int last = (b.Code ? ty.Mono : b.Rule ? ty.Gap : ty.Text).Height;
+                    int y = log.GetPositionFromCharIndex(b.At).Y, end = log.GetPositionFromCharIndex(b.At + b.Len - 1).Y + last; if (end < -S(8) || y > log.Height + S(8)) continue;
+                    Rectangle r = new Rectangle(log.Left, log.Top + y - S(5), Column - S(6), end - y + S(10));
+                    if (b.Rule) g.FillRectangle(soft, r.X, log.Top + (y + end) / 2, r.Width, Math.Max(1, S(1)));
+                    else if (b.Quote) g.FillRectangle(soft, r.X + S(2), log.Top + y, S(3), end - y);
+                    else if (b.Code) StatusPanel.Pill(g, r, S(10), th.Code, true);
+                    else { StatusPanel.Pill(g, r, S(12), th.Bubble, true); g.FillRectangle(bar, r.X, r.Y + S(6), S(3), r.Height - S(12)); }
                 }
             g.ResetClip(); g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.Default;
+        }
+
+        /// <summary>With a background image: a field behind everything between the user's messages, so the text stays readable on any part of the image.</summary>
+        void Plates(Graphics g)
+        {
+            Color c = th.Plate(app.Cfg.TextPlate); int from = 0, floor = int.MinValue;
+            foreach (Block b in blocks)
+            {
+                if (b.Steps != null || b.Note || b.Inside) continue;
+                Plate(g, c, from, b.At, floor); from = b.At + b.Len; floor = log.GetPositionFromCharIndex(from - 1).Y + ty.Text.Height + S(8); // below the field of that message
+            }
+            Plate(g, c, from, log.TextLength, floor);
+        }
+        void Plate(Graphics g, Color c, int from, int to, int floor)
+        {
+            if (to <= from || log.GetPositionFromCharIndex(from).Y > log.Height || log.GetPositionFromCharIndex(to).Y < -S(40)) return;
+            while (from < to && log.Part(from, from + 1) == "\n") from++; // empty lines around the text stay free
+            while (to > from && log.Part(to - 1, to) == "\n") to--;
+            if (to <= from) return;
+            int y = Math.Max(floor, log.GetPositionFromCharIndex(from).Y - S(4)), last = log.GetPositionFromCharIndex(to - 1).Y, end = to + 1 <= log.TextLength ? log.GetPositionFromCharIndex(to + 1).Y : 0; // where the next line starts
+            if (end <= last) end = last + ty.Text.Height;
+            y = Math.Max(y, -S(40)); end = Math.Min(end + S(4), log.Height + S(40)); if (end <= y) return;
+            StatusPanel.Pill(g, new Rectangle(log.Left - S(8), log.Top + y, Column + S(8), end - y), S(12), c, true);
         }
 
         /// <summary>The steps at the very end of the transcript; null when something else was written after them.</summary>
@@ -686,11 +778,28 @@ namespace Meong
         void Draw(Block b)
         {
             int was = b.Len; log.Select(b.At, b.Len); log.ReadOnly = false; if (was > 0) log.SelectedText = "";
-            Put((b.Open ? "▼ " : "► ") + Steps.Sum(b.Steps) + "\n", th.Dim, small, th.Bg); b.Head = log.SelectionStart - b.At;
-            if (b.Open) { log.SelectionIndent = S(16); foreach (string s in b.Steps) Put(s + "\n", th.Dim, small, th.Bg); log.SelectionIndent = 0; }
-            log.ReadOnly = true; b.Len = log.SelectionStart - b.At; int d = b.Len - was;
+            Put((b.Open ? "▼ " : "► ") + Steps.Sum(b.Steps) + "\n", th.Dim, ty.Small, th.Bg); b.Head = log.SelectionStart - b.At;
+            if (b.Open) { log.SelectionIndent = S(16); foreach (string s in b.Steps) Put(s + "\n", th.Dim, ty.Small, th.Bg); log.SelectionIndent = 0; }
+            log.ReadOnly = true; Moved(b, was);
+        }
+        /// <summary>A part was written again: what is behind it moves along.</summary>
+        void Moved(Block b, int was)
+        {
+            b.Len = log.SelectionStart - b.At; int d = b.Len - was;
             foreach (Block o in blocks) if (o.At > b.At) o.At += d;
             if (streamAt > b.At) streamAt += d;
+        }
+        void Draw(Block b, Grid g)
+        {
+            int was = b.Len; log.Select(b.At, b.Len); log.ReadOnly = false; if (was > 0) log.SelectedText = "";
+            b.Wide = Column; log.SelectedRtf = g.Rtf(ty, th, b.Wide - S(16)); log.ReadOnly = true; Moved(b, was);
+        }
+        /// <summary>The columns of the tables follow the width of the chat.</summary>
+        void Refit()
+        {
+            List<Block> l = blocks.FindAll(delegate(Block b) { return b.Grid != null && b.Wide != Column; }); if (closing || l.Count == 0) return;
+            bool end = AtEnd; int top = log.GetCharIndexFromPosition(new Point(1, 1));
+            Frozen(delegate { foreach (Block b in l) Draw(b, b.Grid); if (!end) ScrollTo(top); }); if (end) ToEnd();
         }
         void Flip(Block b) { Point at = log.Scrolled; b.Open = !b.Open; Frozen(delegate { Draw(b); log.Scrolled = at; }); if (status == null) input.Focus(); }
         void Frozen(Action a)
@@ -702,14 +811,37 @@ namespace Meong
         Block Head(Point p)
         {
             foreach (Block b in blocks)
-                if (b.Steps != null && p.Y >= log.GetPositionFromCharIndex(b.At).Y && p.Y < log.GetPositionFromCharIndex(b.At + b.Head - 1).Y + small.Height) return b;
+                if (b.Steps != null && p.Y >= log.GetPositionFromCharIndex(b.At).Y && p.Y < log.GetPositionFromCharIndex(b.At + b.Head - 1).Y + ty.Small.Height) return b;
             return null;
+        }
+
+        void CopyItems(ToolStripItemCollection c, Point at)
+        {
+            string one = Said(at), whole = log.Text.Trim(); Action back = delegate { if (status == null) input.Focus(); };
+            int i = log.GetCharIndexFromPosition(at); Block k = blocks.Find(delegate(Block b) { return (b.Code || b.Grid != null) && i >= b.At && i < b.At + b.Len; });
+            if (k != null) { string part = log.Part(k.At, k.At + k.Len).TrimEnd(); App.Item(c, k.Code ? L.T("Copy this code", "Salin kode ini") : L.T("Copy this table", "Salin tabel ini"), false, delegate { TextMenu.Copy(part); back(); }); }
+            App.Item(c, L.T("Copy this message", "Salin pesan ini"), false, delegate { TextMenu.Copy(one); back(); }).Enabled = one.Length > 0;
+            App.Item(c, L.T("Copy the whole chat", "Salin semua obrolan"), false, delegate { TextMenu.Copy(whole); back(); }).Enabled = whole.Length > 0;
+        }
+        /// <summary>The message at this point: one of the user, the steps under a summary line, or the part of the answer between those.</summary>
+        string Said(Point p)
+        {
+            int i = log.GetCharIndexFromPosition(p), from = 0, to = log.TextLength;
+            foreach (Block b in blocks)
+            {
+                if (b.Inside) continue;
+                if (i >= b.At + b.Len) from = Math.Max(from, b.At + b.Len);
+                else if (i < b.At) to = Math.Min(to, b.At);
+                else if (b.Steps != null) return string.Join("\n", b.Steps.ToArray());
+                else { from = b.At; to = b.At + b.Len; break; }
+            }
+            return log.Part(from, to).Trim();
         }
 
         public void Stream(string s)
         {
-            if (streamAt < 0) { Add("\n", th.Text, Font, th.Bg); streamAt = log.TextLength; stream.Length = 0; }
-            stream.Append(s); Add(s, th.Text, Font, th.Bg); ToEnd();
+            if (streamAt < 0) { Add("\n", th.Text, ty.Text, th.Bg); streamAt = log.TextLength; stream.Length = 0; }
+            stream.Append(s); Add(s, th.Text, ty.Text, th.Bg); ToEnd();
         }
 
         /// <summary>A block is complete: replace the raw text with a lightly formatted version.</summary>
@@ -720,42 +852,77 @@ namespace Meong
             Native.SendMessage(log.Handle, 0xB, IntPtr.Zero, IntPtr.Zero);
             try
             {
-                log.Select(streamAt, log.TextLength - streamAt); log.ReadOnly = false; log.SelectedText = ""; log.ReadOnly = true;
+                log.Select(streamAt, log.TextLength - streamAt); log.ReadOnly = false; log.SelectedText = ""; log.ReadOnly = true; blocks.RemoveAll(delegate(Block b) { return b.Note && b.At >= streamAt; });
                 Markdown(text); streamAt = -1; stream.Length = 0;
-                if (log.TextLength > 300000) { log.Select(0, 100000); log.ReadOnly = false; log.SelectedText = ""; log.ReadOnly = true; blocks.RemoveAll(delegate(Block b) { return b.At < 100000; }); foreach (Block b in blocks) b.At -= 100000; }
+                if (log.TextLength > 300000)
+                {
+                    int cut = 100000; foreach (Block b in blocks) if (b.At < cut && b.At + b.Len > cut) cut = b.At + b.Len; // never through the middle of a table
+                    log.Select(0, cut); log.ReadOnly = false; log.SelectedText = ""; log.ReadOnly = true; blocks.RemoveAll(delegate(Block b) { return b.At < cut; }); foreach (Block b in blocks) b.At -= cut;
+                }
             }
             finally { Native.SendMessage(log.Handle, 0xB, new IntPtr(1), IntPtr.Zero); log.Repaint(); }
             if (text.Length > 0) { Log.Add("a", text); Keep(); }
             ToEnd();
         }
 
-        static readonly Regex Inline = new Regex("(\\*\\*[^*\\n]+\\*\\*|`[^`\\n]+`)");
+        static readonly Regex Fence = new Regex("^\\s*(```+|~~~+)"), Heading = new Regex("^#{1,6}\\s+(.*?)\\s*#*$"), Line3 = new Regex("^\\s*([-*_])(\\s*\\1){2,}\\s*$"), Bullet = new Regex("^(\\s*)([-*+]|\\d{1,4}[.)])\\s+(.*)$"), Quoted = new Regex("^\\s*>\\s?(.*)$");
+        const double Airy = 1.12; // distance between the lines of an answer
+
+        /// <summary>Writes an answer: headings, lists, quotes, code and tables look like what they are.</summary>
         void Markdown(string s)
         {
-            bool code = false;
-            foreach (string raw in s.Replace("\r\n", "\n").Split('\n'))
+            string[] l = s.Replace("\r\n", "\n").Split('\n'); bool blank = true; Block quote = null; log.Select(log.TextLength, 0);
+            for (int i = 0; i < l.Length; i++)
             {
-                string l = raw;
-                if (l.TrimStart().StartsWith("```")) { code = !code; continue; }
-                if (code) { Add(l + "\n", th.Text, mono, th.Code); continue; }
-                Match h = Regex.Match(l, "^#{1,6}\\s+(.*)$");
-                if (h.Success) { Add(h.Groups[1].Value.Replace("**", "") + "\n", th.Text, h1, th.Bg); continue; }
-                l = Regex.Replace(l, "^(\\s*)[-*]\\s+", "$1• ");
-                foreach (string part in Inline.Split(l))
+                Match m = Fence.Match(l[i]);
+                if (m.Success)
                 {
-                    if (part.Length > 4 && part.StartsWith("**") && part.EndsWith("**")) Add(part.Substring(2, part.Length - 4), th.Text, bold, th.Bg);
-                    else if (part.Length > 2 && part[0] == '`' && part[part.Length - 1] == '`') Add(part.Substring(1, part.Length - 2), th.Text, mono, th.Code);
-                    else if (part.Length > 0) Add(part, th.Text, Font, th.Bg);
+                    string mark = m.Groups[1].Value; int from = ++i; while (i < l.Length && !(l[i].Trim().StartsWith(mark) && l[i].Trim().Trim(mark[0]).Length == 0)) i++;
+                    Code(l, from, Math.Min(i, l.Length)); quote = null; blank = false; continue;
                 }
-                Add("\n", th.Text, Font, th.Bg);
+                if (l[i].Trim().Length == 0) { if (!blank) { log.Lines0(); Add("\n", th.Text, ty.Gap, th.Bg); } blank = true; quote = null; continue; }
+                Grid g = Grid.Read(l, ref i); if (g != null) { log.Lines0(); Block b = new Block(); b.At = log.TextLength; b.Grid = g; blocks.Add(b); Draw(b, g); log.Select(log.TextLength, 0); log.Lines0(); quote = null; blank = false; continue; }
+                if ((m = Quoted.Match(l[i])).Success)
+                {
+                    if (quote == null) { quote = new Block(); quote.Quote = true; quote.At = log.TextLength; blocks.Add(quote); }
+                    log.Lines(S(14), 0, 0, 0, 0, Airy); Runs(m.Groups[1].Value, th.Dim); quote.Len = log.TextLength - quote.At; blank = false; continue;
+                }
+                quote = null;
+                if ((m = Heading.Match(l[i])).Success)
+                {
+                    int n = l[i].TrimStart().IndexOf(' '); log.Lines(0, 0, 0, blank ? S(4) : S(10), S(3), 1); Add(Run.Plain(m.Groups[1].Value) + "\n", th.Text, n == 1 ? ty.H1 : n == 2 ? ty.H2 : ty.H3, th.Bg);
+                }
+                else if (Line3.IsMatch(l[i])) { log.Lines0(); Block b = new Block(); b.Rule = true; b.At = log.TextLength; Add("\n", th.Text, ty.Gap, th.Bg); b.Len = 1; blocks.Add(b); }
+                else if ((m = Bullet.Match(l[i])).Success)
+                {
+                    string sign = m.Groups[2].Value, pre = m.Groups[1].Value.Replace("\t", "    "), mark = pre + (char.IsDigit(sign[0]) ? sign : "•") + " ", rest = m.Groups[3].Value;
+                    if (rest.StartsWith("[ ] ")) rest = "☐ " + rest.Substring(4); else if (rest.StartsWith("[x] ") || rest.StartsWith("[X] ")) rest = "☑ " + rest.Substring(4);
+                    int hang = TextRenderer.MeasureText(mark + "|", ty.Text, Size.Empty, TextFormatFlags.NoPadding).Width - TextRenderer.MeasureText("|", ty.Text, Size.Empty, TextFormatFlags.NoPadding).Width;
+                    log.Lines(S(6) + S(5) * Math.Min(12, pre.Length), hang, 0, 0, S(2), Airy); Add(mark, th.Text, ty.Text, th.Bg); Runs(rest, th.Text);
+                }
+                else { log.Lines(0, 0, 0, 0, 0, Airy); Runs(l[i], th.Text); }
+                blank = false;
             }
+            log.Select(log.TextLength, 0); log.Lines0();
+        }
+        void Runs(string s, Color c)
+        {
+            foreach (Run r in Run.Of(s)) Add(r.Text, r.Kind == 'c' ? th.Text : c, r.Kind == 'b' ? ty.Bold : r.Kind == 'i' ? ty.Italic : r.Kind == 'c' ? ty.Mono : ty.Text, r.Kind == 'c' ? th.Code : th.Bg);
+            Add("\n", c, ty.Text, th.Bg);
+        }
+        /// <summary>Lines of code, on a field of their own.</summary>
+        void Code(string[] l, int from, int to)
+        {
+            if (from >= to) return; log.Lines0(); Add("\n", th.Text, ty.Gap, th.Bg);
+            Block b = new Block(); b.Code = true; b.At = log.TextLength; log.Lines(S(10), 0, S(16), 0, 0, 1);
+            Add(string.Join("\n", l, from, to - from) + "\n", th.Text, ty.Mono, th.Bg); b.Len = log.TextLength - b.At; blocks.Add(b); log.Lines0(); Add("\n", th.Text, ty.Gap, th.Bg);
         }
 
         public void ToolLine(string s) { StreamEnd(); Frozen(delegate { Step(s); }); Log.Add("t", s); Keep(); ToEnd(); }
 
         public void Done(bool ok, string err)
         {
-            StreamEnd(); if (!ok && !string.IsNullOrEmpty(err)) { Add("\n" + err + "\n", th.Error, Font, th.Bg); Log.Add("e", err); }
+            StreamEnd(); if (!ok && !string.IsNullOrEmpty(err)) { Add("\n" + err + "\n", th.Error, ty.Text, th.Bg); Log.Add("e", err); }
             if (ok) LongChat();
             Keep(); SendState(); ToEnd();
         }
@@ -789,7 +956,7 @@ namespace Meong
         {
             PermReq r = asking; if (r == null) return;
             if (allow && Group() != null) Frozen(delegate { Step(" " + L.T("allowed", "diizinkan")); });
-            else Add("  " + (allow ? L.T("allowed", "diizinkan") : L.T("denied", "ditolak")) + "\n", allow ? th.Dim : th.Error, small, th.Bg);
+            else Add("  " + (allow ? L.T("allowed", "diizinkan") : L.T("denied", "ditolak")) + "\n", allow ? th.Dim : th.Error, ty.Small, th.Bg);
             Log.Add("i", allow ? L.T("allowed", "diizinkan") : L.T("denied", "ditolak")); pet.S.Answer(r, allow);
         }
     }

@@ -101,7 +101,7 @@ static class Setup
         Unlink(menu); Unlink(desk);
         string r = RunValue(); if (r != null && string.Equals(r.Trim('"'), App, StringComparison.OrdinalIgnoreCase)) using (RegistryKey k = Registry.CurrentUser.CreateSubKey(run)) k.DeleteValue("Meong", false);
         // Only our own files; anything else in the folder stays.
-        foreach (string f in new string[] { App, App + ".new", Conf, Conf + ".new", Un })
+        foreach (string f in new string[] { App, App + ".new", App + ".old", Conf, Conf + ".new", Un })
             for (int i = 0; File.Exists(f); i++) try { File.Delete(f); } catch (Exception) { if (i > 20) throw; Thread.Sleep(250); }
         if (Directory.Exists(dir) && Directory.GetFileSystemEntries(dir).Length == 0) Directory.Delete(dir);
         if (deleteData && Directory.Exists(data)) Directory.Delete(data, true);

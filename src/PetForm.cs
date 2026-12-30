@@ -29,18 +29,18 @@ namespace Meong
         Point downAt; bool down, moved;
 
         readonly Dictionary<int, IntPtr> frames = new Dictionary<int, IntPtr>(); int shown = -1; Point shownAt;
-        int W { get { return Canvas.W * Sc; } } int H { get { return Canvas.H * Sc; } }
+        int W { get { return Sprites.Px(Canvas.W, Sc); } } int H { get { return Sprites.Px(Canvas.H, Sc); } }
         Config Cfgs { get { return app.Cfg; } }
-        int Headroom { get { return 34 * Cfgs.Scale; } }
-        int Half { get { return 14 * Cfgs.Scale; } }
+        int Headroom { get { return Sprites.Px(34, Cfgs.Scale); } }
+        int Half { get { return Sprites.Px(14, Cfgs.Scale); } }
         public int FeetX { get { return (int)x; } } public int FeetY { get { return (int)y; } }
 
         // ---------------------------------------------------------------- in the strip beside a chat that fills the screen
-        bool docked; int dockSc; double homeX, homeY; IntPtr home;   // home: where it goes back to
-        int Sc { get { return docked ? dockSc : Cfgs.Scale; } }
+        bool docked; double dockSc, homeX, homeY; IntPtr home;   // home: where it goes back to
+        double Sc { get { return docked ? dockSc : Cfgs.Scale; } }
         /// <summary>Where the cat belongs outside of the strip; a cat in the air counts as landed.</summary>
         public Point Nest { get { return docked ? new Point((int)homeX, (int)homeY) : st == St.Jump ? new Point((int)goal, platR.Top) : new Point(FeetX, FeetY); } }
-        public int NestTop { get { return Nest.Y - Canvas.H * Cfgs.Scale; } } // includes the thought bubble
+        public int NestTop { get { return Nest.Y - Sprites.Px(Canvas.H, Cfgs.Scale); } } // includes the thought bubble
         public bool Docked { get { return docked; } }
         public bool Waiting { get { return S.Pending.Count > 0; } }
         public bool Working { get { return S.Busy && !Waiting; } }
@@ -57,7 +57,7 @@ namespace Meong
         static int Floor(int px, int py) { return Screen.FromPoint(new Point(px, py - 5)).WorkingArea.Bottom; }
 
         /// <summary>Jumps to a place in the strip, or to another one when it already is there.</summary>
-        public void Dock(int sx, int sy, int sc, int delay, bool atOnce)
+        public void Dock(int sx, int sy, double sc, int delay, bool atOnce)
         {
             if (gone) return; bool was = docked;
             if (!docked)
@@ -83,7 +83,7 @@ namespace Meong
         public void Undock(int delay)
         {
             if (!docked || gone) return;
-            Rectangle r; if (home == IntPtr.Zero || !Desk.TryTop(home, 34 * Cfgs.Scale, out r)) { home = IntPtr.Zero; r = new Rectangle((int)homeX, Floor((int)homeX, (int)homeY), 1, 1); }
+            Rectangle r; if (home == IntPtr.Zero || !Desk.TryTop(home, Headroom, out r)) { home = IntPtr.Zero; r = new Rectangle((int)homeX, Floor((int)homeX, (int)homeY), 1, 1); }
             else homeX = Math.Max(r.Left + 4, Math.Min(r.Right - 4, homeX));
             docked = false; DropFrames(); JumpTo(home, r, (int)homeX); stateAt += delay; app.Wake();
         }
@@ -187,7 +187,7 @@ namespace Meong
         public void SetHidden(bool h)
         {
             if (h == hiddenFs || gone) return;
-            hiddenFs = h; if (h) { DropBowl(); Leave(); if (st == St.Fetch || st == St.Eat) Go(St.Sit); if (chat != null && !Cfg.Pin && !(app.Max == this && app.Windowed)) chat.Hide(); Hide(); } else { shown = -1; Appear(); }
+            hiddenFs = h; if (h) { DropBowl(); Leave(); if (st == St.Fetch || st == St.Eat) Go(St.Sit); if (chat != null && !Cfg.Pin && app.Max != this) chat.Hide(); Hide(); } else { shown = -1; Appear(); }
         }
 
         // ---------------------------------------------------------------- behaviour
@@ -306,7 +306,7 @@ namespace Meong
         /// <summary>Puts the bowl a few steps away, on the side with more room.</summary>
         void Serve()
         {
-            int lo, hi; Bounds2(out lo, out hi); int s = Cfgs.Scale, dir = x - lo > hi - x ? -1 : 1;
+            int lo, hi; Bounds2(out lo, out hi); double s = Cfgs.Scale; int dir = x - lo > hi - x ? -1 : 1;
             goal = Cfg.Stay ? x : Math.Max(lo, Math.Min(hi, x + dir * 45 * s)); bowlX = goal + dir * 15 * s; Go(St.Fetch); bowl = new Bowl(app, meal); bowl.At(bowlX, y);
         }
 

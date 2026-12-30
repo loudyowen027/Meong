@@ -359,18 +359,43 @@ namespace Meong
             cv.Stamp(z);
         }
 
-        /// <summary>Opaque-or-transparent BGRA pixels, scaled with hard edges.</summary>
-        public static int[] Rasterize(Canvas cv, Palette pal, int scale)
+        /// <summary>So many dots of a drawing, in pixels of the screen.</summary>
+        public static int Px(int dots, double scale) { return (int)Math.Round(dots * scale); }
+
+        public static int[] Rasterize(Canvas cv, Palette pal, double scale) { return Rasterize(cv, pal, scale, 0, 0, Canvas.W, Canvas.H); }
+        /// <summary>A part of the drawing as premultiplied BGRA pixels. Whole sizes have hard edges; in between, a pixel that covers more than one dot gets the mix of them, so all dots look equally large.</summary>
+        public static int[] Rasterize(Canvas cv, Palette pal, double scale, int left, int top, int cols, int rows)
         {
-            int w = Canvas.W * scale, h = Canvas.H * scale;
-            int[] px = new int[w * h];
+            int w = Px(cols, scale), h = Px(rows, scale); int[] px = new int[w * h]; if (scale == Math.Floor(scale)) { Whole(cv, pal, (int)scale, left, top, w, h, px); return px; }
+            int[] x0, y0; double[] xk, yk; Cover(cols, w, out x0, out xk); Cover(rows, h, out y0, out yk);
             for (int y = 0; y < h; y++)
                 for (int x = 0; x < w; x++)
                 {
-                    int c = cv.P[(y / scale) * Canvas.W + x / scale];
-                    if (c != 0) px[y * w + x] = unchecked((int)0xFF000000) | pal.C[c];
+                    double a = 0, r = 0, g = 0, b = 0;
+                    for (int j = 0; j < 2; j++) for (int i = 0; i < 2; i++)
+                    {
+                        double k = (i == 0 ? xk[x] : 1 - xk[x]) * (j == 0 ? yk[y] : 1 - yk[y]); if (k < 1e-6) continue;
+                        int c = cv.P[(top + y0[y] + j) * Canvas.W + left + x0[x] + i]; if (c == 0) continue;
+                        int q = pal.C[c]; a += k; r += k * (q >> 16 & 255); g += k * (q >> 8 & 255); b += k * (q & 255);
+                    }
+                    if (a > 0) px[y * w + x] = (int)Math.Round(a * 255) << 24 | (int)Math.Round(r) << 16 | (int)Math.Round(g) << 8 | (int)Math.Round(b);
                 }
             return px;
+        }
+        /// <summary>For every pixel the first dot it covers, and how much of the pixel that dot takes; the next dot has the rest. Never more than two, because a dot is at least one pixel large.</summary>
+        static void Cover(int dots, int size, out int[] first, out double[] part)
+        {
+            first = new int[size]; part = new double[size]; double d = dots / (double)size;
+            for (int i = 0; i < size; i++) { double a = i * d; int f = Math.Min(dots - 1, (int)(a + 1e-9)); first[i] = f; part[i] = f == dots - 1 ? 1 : Math.Min(1, (f + 1 - a) / d); }
+        }
+        static void Whole(Canvas cv, Palette pal, int scale, int left, int top, int w, int h, int[] px)
+        {
+            for (int y = 0; y < h; y++)
+                for (int x = 0; x < w; x++)
+                {
+                    int c = cv.P[(top + y / scale) * Canvas.W + left + x / scale];
+                    if (c != 0) px[y * w + x] = unchecked((int)0xFF000000) | pal.C[c];
+                }
         }
     }
 }

@@ -23,6 +23,7 @@ namespace Meong
                 Application.EnableVisualStyles();
                 Application.SetCompatibleTextRenderingDefault(false);
                 Application.ThreadException += delegate(object s, ThreadExceptionEventArgs e) { App.Log(e.Exception); };
+                Updater.Clean();
                 App app = new App(Config.Load());
                 Application.Run(app);
                 GC.KeepAlive(m);
@@ -182,7 +183,7 @@ namespace Meong
             p.Chat.Resized(); Wake();
         }
         void Relay() { if (Max == null) return; side.Put(side.At, side.Wa); if (side.Visible) side.Lay(false); Max.Chat.Place(); }
-        /// <summary>Another app came to the front. On the same screen a chat that fills it makes room, on another screen both can be used. A window just goes behind it, unless it is pinned.</summary>
+        /// <summary>Another app came to the front. The big chat goes behind it like any window and never closes by itself. It stays on top when it fills another screen, or as a pinned window.</summary>
         void Yield(IntPtr h)
         {
             if (Parked) return;
@@ -190,7 +191,7 @@ namespace Meong
             if (Now - switched < 500 && Native.GetForegroundWindow() != h) return; // it only had the focus for a moment while another cat's chat took over
             if (Windowed) { if (!Max.Cfg.Pin && !Max.Chat.Asking) Behind(h); return; }
             Native.RECT r; if (Max.Chat.Asking || Native.GetWindowRect(h, out r) && !r.ToRect().IsEmpty && Screen.FromRectangle(r.ToRect()).WorkingArea != side.Wa) return;
-            if (Max.Cfg.Pin) Restore(); else Max.Chat.Hide();
+            Behind(h); // also when pinned: on top it would cover the whole app
         }
 
         Icon face; public Icon Face { get { return face ?? (face = CatIcon()); } }
@@ -269,6 +270,8 @@ namespace Meong
         public void AskQuit() { if (CanStop(L.T("close", "tutup"))) Quit(); }
         /// <summary>Closes Meong with all cats and opens it again, for example to get a new version.</summary>
         public void AskRestart() { if (!CanStop("restart")) return; Again = true; Quit(); }
+        /// <summary>The new version is downloaded: puts it in place and restarts into it.</summary>
+        public void AskUpdate() { if (!CanStop("update") || Updater.Swap() != null) return; Again = true; Quit(); }
         bool CanStop(string what)
         {
             PetForm b = Pets.Find(delegate(PetForm p) { return p.S.Busy; });
@@ -362,7 +365,7 @@ namespace Meong
             long now = Now; int next = 1000;
             bool fs = lastFs == 0 || now - lastFs > 2000; if (fs) lastFs = now;
             bool top = now - lastTop > 5000; if (top) lastTop = now;
-            List<PetForm> pinned = top ? Pets.FindAll(delegate(PetForm q) { return q.PinnedOpen; }) : null;
+            List<PetForm> pinned = top ? Pets.FindAll(delegate(PetForm q) { return q.PinnedOpen && !(q == Max && under); }) : null;
             if (top && pinned.Count > 0 && Desk.IsOwn(Native.GetForegroundWindow())) top = false; // one of our menus or dialogs may be open on top
             for (int i = Pets.Count - 1; i >= 0; i--)
             {
@@ -397,7 +400,7 @@ namespace Meong
         }
 
         // ---------------------------------------------------------------- menus
-        static void Clear(ToolStripItemCollection c) { for (int i = c.Count - 1; i >= 0; i--) { ToolStripItem t = c[i]; c.RemoveAt(i); t.Dispose(); } }
+        public static void Clear(ToolStripItemCollection c) { for (int i = c.Count - 1; i >= 0; i--) { ToolStripItem t = c[i]; c.RemoveAt(i); t.Dispose(); } }
         public static ToolStripMenuItem Item(ToolStripItemCollection c, string text, bool check, Action a)
         {
             ToolStripMenuItem m = new ToolStripMenuItem(text.Replace("&", "&&")); m.Checked = check;
@@ -418,7 +421,7 @@ namespace Meong
         public void OpenSettings(PetForm p) { p.OpenChat(); p.Chat.Later(2, null); }
 
         /// <summary>Still: leaves the open chat where it is, because its slider is being dragged.</summary>
-        public void SetScale(int s, bool still = false) { Cfg.Scale = s; Cfg.Save(); foreach (PetForm p in Pets) p.Rescale(still); Relay(); Wake(); }
+        public void SetScale(double s, bool still = false) { Cfg.Scale = Config.Sized(s); Cfg.Save(); foreach (PetForm p in Pets) p.Rescale(still); Relay(); Wake(); }
         public void FlipFullscreen() { Cfg.HideFullscreen = !Cfg.HideFullscreen; Cfg.Save(); lastFs = 0; Wake(); }
 
         public static bool AutoStart
