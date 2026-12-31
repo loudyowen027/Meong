@@ -224,8 +224,10 @@ namespace Meong
             }
             title.Width = sub.Width = Math.Max(S(40), left - S(16));
         }
-        /// <summary>The margin on both sides of a chat this wide, also for the settings in it.</summary>
-        public static int Gutter(int width) { return Math.Max(0, Math.Max(Math.Min(S(48), (width - S(760)) / 2), (width - S(900)) / 2)); }
+        /// <summary>The margin on both sides of a chat this wide. The chat uses the room there is; only on very wide screens it stops growing.</summary>
+        public static int Gutter(int width) { return Gutter(width, 1800); }
+        /// <summary>The same for something that gets no wider than this.</summary>
+        public static int Gutter(int width, int most) { return Math.Max(0, Math.Max(Math.Min(S(48), (width - S(760)) / 2), (width - S(most)) / 2)); }
         /// <summary>Everything that doesn't follow the size by itself. Wide chats leave a margin beside the text.</summary>
         void Fit()
         {
@@ -305,7 +307,7 @@ namespace Meong
         {
             if (on == Pinned) return; if (Big && !app.Windowed) app.Restore();
             if (on && !Visible) pet.OpenChat();
-            pet.Cfg.Pin = on; pet.Cfg.PinX = Left; pet.Cfg.PinY = Top; app.Cfg.Save(); dragging = false; PinLook(); Place();
+            pet.Cfg.Pin = on; pet.Cfg.PinX = Left; pet.Cfg.PinY = Top; app.Cfg.Save(); dragging = false; PinLook(); Place(); if (Big) app.Restack();
             if (Visible) { Activate(); Take(); }
             app.Wake();
         }

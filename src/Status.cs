@@ -141,8 +141,8 @@ namespace Meong
             again.AccessibleName = L.T("Refresh", "Segarkan"); x.AccessibleName = L.T("Back to the chat", "Balik ke chat"); list.AccessibleName = L.T("Contents of the settings", "Isi pengaturan"); Tab(tab);
         }
 
-        /// <summary>On a wide chat the settings are as wide as the chat.</summary>
-        void Inset() { int m = ChatForm.Gutter(Width); if (Padding.Left != m) Padding = new Padding(m, 0, m, 0); }
+        /// <summary>On a wide chat the settings stay narrow, so a name and its value are close together.</summary>
+        void Inset() { int m = ChatForm.Gutter(Width, 900); if (Padding.Left != m) Padding = new Padding(m, 0, m, 0); }
         int wide;
         protected override void OnLayout(LayoutEventArgs e)
         {

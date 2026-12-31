@@ -78,7 +78,7 @@ namespace Meong
             x += dx; y += dy; if (air) { goal += dx; jx += dx; jy += dy; platR.Offset(dx, dy); }
             bowlX += dx; if (bowl != null) bowl.At(bowlX, y); if (!hiddenFs && !Off) Render(app.Now, false);
         }
-        public void Front() { IntPtr top = new IntPtr(-1); if (chat != null && chat.IsHandleCreated) Native.SetWindowPos(chat.Handle, top, 0, 0, 0, 0, App.Still); Native.SetWindowPos(Handle, top, 0, 0, 0, 0, App.Still); }
+        public void Front(IntPtr top) { if (chat != null && chat.IsHandleCreated) Native.SetWindowPos(chat.Handle, top, 0, 0, 0, 0, App.Still); Native.SetWindowPos(Handle, top, 0, 0, 0, 0, App.Still); }
         /// <summary>Jumps back to where it was, or to the floor there when that window is gone.</summary>
         public void Undock(int delay)
         {

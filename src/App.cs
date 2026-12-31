@@ -91,7 +91,7 @@ namespace Meong
         {
             if (!Parked || Max == null) return; Max.Chat.Unfold(); Parked = false; switched = Now;
             if (!Cfg.HideCats) side.Show(); foreach (PetForm q in Pets) q.Park(false);
-            under = true; Front(); Settled(true);
+            Restack(); Settled(true);
         }
         public void Maximize(PetForm p)
         {
@@ -103,7 +103,7 @@ namespace Meong
                 StowBall(); StowWand(); side = new Side(this, p.Chat.Area.WorkingArea);
                 if (!Cfg.HideCats) { side.Show(); side.Lay(false); foreach (PetForm q in Pets) Native.SetWindowPos(q.Handle, new IntPtr(-1), 0, 0, 0, 0, 0x13); }
             }
-            p.OpenChat(); Front(); if (was != null) { was.Chat.Shrink(); switched = Now; } Tab(); Wake();
+            p.OpenChat(); Restack(); if (was != null) { was.Chat.Shrink(); switched = Now; } Tab(); Wake();
         }
         /// <summary>Fills the screen, also when the big chat was made a window.</summary>
         public void Fill(PetForm p) { Maximize(p); if (!Windowed) return; loose = side.At == Snap.Free ? side.Area : Rectangle.Empty; side.Put(Snap.Full, side.Wa); Settled(false); }
@@ -163,34 +163,63 @@ namespace Meong
         /// <summary>Like any other window it goes behind the app the user switched to.</summary>
         void Behind(IntPtr h)
         {
-            if (under) return; under = true; List<IntPtr> all = new List<IntPtr>(); if (side.Visible) all.Add(side.Handle); all.Add(Max.Chat.Handle); foreach (PetForm q in Pets) all.Add(q.Handle);
+            if (under && !Over(Max.Chat.Handle, h)) return; under = true; List<IntPtr> all = new List<IntPtr>(); if (side.Visible) all.Add(side.Handle); all.Add(Max.Chat.Handle); foreach (PetForm q in Pets) all.Add(q.Handle);
             bool top = (Native.GetWindowLong(h, -20) & 8) != 0; // such as the taskbar: right behind it would still be on top of everything
             foreach (IntPtr w in all) { Under(w, new IntPtr(-2)); if (!top) Under(w, h); }
+            if (!top && Over(all[0], h)) Below(all, h);
         }
         void Under(IntPtr w, IntPtr after) { if (side.Visible && w == side.Handle) side.Stack(after); else Native.SetWindowPos(w, after, 0, 0, 0, 0, Still); }
+        /// <summary>True when window a is somewhere in front of window b.</summary>
+        static bool Over(IntPtr a, IntPtr b)
+        {
+            int n = 0; for (IntPtr w = Native.GetWindow(a, 2); w != IntPtr.Zero && n < 3000; w = Native.GetWindow(w, 2), n++) if (w == b) return true;
+            return false;
+        }
+        /// <summary>Windows doesn't let us go right behind an app that runs as administrator, such as Task Manager. So it goes behind the next window that allows it, and that one goes behind us again.</summary>
+        void Below(List<IntPtr> all, IntPtr h)
+        {
+            int n = 0;
+            for (IntPtr w = Native.GetWindow(h, 2); w != IntPtr.Zero && n < 3000; w = Native.GetWindow(w, 2), n++)
+            {
+                if (Desk.IsOwn(w) || !Native.SetWindowPos(Max.Chat.Handle, w, 0, 0, 0, 0, Still)) continue;
+                foreach (IntPtr q in all) Under(q, w);
+                if (Native.IsWindowVisible(w)) Native.SetWindowPos(w, all[0], 0, 0, 0, 0, Still | 0x4000); // not waiting for that app
+                return;
+            }
+        }
         public void Front()
         {
-            if (!under) return; under = false; IntPtr top = new IntPtr(-1);
-            if (side != null) side.Stack(top); foreach (PetForm q in Pets) q.Front();
+            if (!under) return; under = false; Raise(new IntPtr(-1));
+            if (Max != null && !Max.Cfg.Pin) Raise(new IntPtr(-2)); // in front, but not on top: any app that is opened or chosen covers it, also when we never hear of it
         }
+        void Raise(IntPtr after) { if (side != null) side.Stack(after); foreach (PetForm q in Pets) q.Front(after); }
+        /// <summary>To the front again, on top of everything only when pinned.</summary>
+        public void Restack() { if (Max == null) return; under = true; Front(); }
+        bool Topmost(IntPtr w) { return (Native.GetWindowLong(w, -20) & 8) != 0; }
         /// <summary>Everything back to normal: the chat to its own size and place, the cats to where they were.</summary>
         public void Restore()
         {
-            if (Max == null) return; Front(); Unghost(); held = false; Taskbar.Show(null);
-            PetForm p = Max; Side s = side; bool parked = Parked; Parked = false; Max = null; side = null; s.Hide(); Ui.Post(delegate { s.Dispose(); }, null); // not now: one of its cards may be what was clicked
+            if (Max == null) return; Unghost(); held = false; Taskbar.Show(null);
+            PetForm p = Max; Side s = side; bool parked = Parked; Parked = false; Max = null; side = null; under = false; Raise(new IntPtr(-1)); s.Hide(); Ui.Post(delegate { s.Dispose(); }, null); // not now: one of its cards may be what was clicked
             if (parked) { p.Chat.FoldAway(); foreach (PetForm q in Pets) q.Park(false); }
             int i = 0; foreach (PetForm q in Pets) q.Undock(90 * i++);
             p.Chat.Resized(); Wake();
         }
         void Relay() { if (Max == null) return; side.Put(side.At, side.Wa); if (side.Visible) side.Lay(false); Max.Chat.Place(); }
-        /// <summary>Another app came to the front. The big chat goes behind it like any window and never closes by itself. It stays on top when it fills another screen, or as a pinned window.</summary>
+        /// <summary>Another app came to the front. The big chat never closes by itself. Not pinned it is a window like any other, so Windows already put that app in front. Pinned it stays on top as a window or on another screen.</summary>
         void Yield(IntPtr h)
         {
             if (Parked) return;
+            if (!Max.Cfg.Pin)
+            {
+                under = true; if (Desk.IsOwn(Native.GetForegroundWindow())) Front(); // the user is back already
+                else if (Topmost(Max.Chat.Handle) || side.Visible && Topmost(side.Handle) || Pets.Exists(delegate(PetForm q) { return Topmost(q.Handle); })) { under = false; Behind(h); }
+                return;
+            }
             if (!Windowed) { string cls = Desk.ClassOf(h); if (cls == "Shell_TrayWnd" || cls == "Shell_SecondaryTrayWnd") return; } // its own button is there
             if (Now - switched < 500 && Native.GetForegroundWindow() != h) return; // it only had the focus for a moment while another cat's chat took over
-            if (Windowed) { if (!Max.Cfg.Pin && !Max.Chat.Asking) Behind(h); return; }
-            Native.RECT r; if (Max.Chat.Asking || Native.GetWindowRect(h, out r) && !r.ToRect().IsEmpty && Screen.FromRectangle(r.ToRect()).WorkingArea != side.Wa) return;
+            if (Windowed) return;
+            Native.RECT r; if (Max.Chat.Asking || Native.PlaceOf(h, out r) && !r.ToRect().IsEmpty && Screen.FromRectangle(r.ToRect()).DeviceName != Screen.FromRectangle(side.Wa).DeviceName) return;
             Behind(h); // also when pinned: on top it would cover the whole app
         }
 
@@ -209,7 +238,7 @@ namespace Meong
 
         public PetForm Spawn(CatCfg c, int x, int feetY)
         {
-            PetForm p = new PetForm(this, c, x, feetY); Pets.Add(p); p.Appear(); Relay(); return p;
+            PetForm p = new PetForm(this, c, x, feetY); Pets.Add(p); p.Appear(); Relay(); Restack(); return p;
         }
 
         // ---------------------------------------------------------------- the family: at most five cats, always the same ones
@@ -357,6 +386,7 @@ namespace Meong
             bool away = ev == 3 && h != IntPtr.Zero && !Desk.IsOwn(h);
             lastFs = 0; foreach (PetForm p in Pets) { p.Recheck(); if (away && p != Max) p.HideChat(); }
             if (away && Max != null) Yield(h);
+            if (ev == 0xB && Max != null && h == Native.GetForegroundWindow() && !Desk.IsOwn(h)) Yield(h); // dragged here from another screen
             Wake();
         }
 

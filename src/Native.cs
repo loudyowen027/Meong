@@ -34,6 +34,15 @@ namespace Meong
         [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
         [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h);
         [DllImport("user32.dll")] public static extern bool IsZoomed(IntPtr h);
+        [DllImport("user32.dll")] public static extern IntPtr GetWindow(IntPtr h, uint which); // 2 = the next one behind it
+        [StructLayout(LayoutKind.Sequential)] public struct PLACEMENT { public int Size, Flags, Show; public POINT Min, Max; public RECT Normal; }
+        [DllImport("user32.dll")] static extern bool GetWindowPlacement(IntPtr h, ref PLACEMENT p);
+        /// <summary>Where a window is, or where it comes back when it is minimized: until then Windows keeps it far outside every screen.</summary>
+        public static bool PlaceOf(IntPtr h, out RECT r)
+        {
+            if (!IsIconic(h)) return GetWindowRect(h, out r);
+            PLACEMENT p = new PLACEMENT(); p.Size = Marshal.SizeOf(p); bool ok = GetWindowPlacement(h, ref p); r = p.Normal; return ok;
+        }
         [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
         [DllImport("user32.dll")] public static extern int GetWindowLong(IntPtr h, int i);
         [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
