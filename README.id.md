@@ -13,7 +13,7 @@
 
 Kalau muncul "Windows protected your PC": klik **More info**, lalu **Run anyway**. Itu karena aplikasinya belum ditandatangani digital. Antivirus juga bisa nanya atau nge-scan dulu.
 
-Butuh Windows 10/11 64-bit dan minimal satu CLI AI yang udah terpasang dan login: Claude Code, Codex, atau opencode.
+Butuh Windows 10/11 64-bit dan akun di salah satu AI: Claude (paket berbayar atau akun API), ChatGPT (Codex), atau penyedia yang didukung opencode. Pas pertama dibuka, Meong nanya mau pakai yang mana, ngejalanin pemasang resminya kalau belum ada di PC, terus buka halaman login-nya.
 
 - Update: Pengaturan > Aplikasi Meong > **Cek update**. Meong download versi baru dari GitHub, terus restart sendiri. Setelan, obrolan, dan ingatan kucing tetap ada. Masih di 1.4.0 atau lebih lama: tutup Meong, jalanin installer yang baru. Meong cuma ngehubungin GitHub pas lo klik cek update.
 - Copot: Settings Windows > Apps. Data tetap ada kecuali lo centang buat dihapus.

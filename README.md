@@ -15,7 +15,7 @@ Pixel cats that live on your Windows desktop and chat with the AI CLI you alread
 
 If Windows shows "Windows protected your PC", click **More info**, then **Run anyway**. It appears because the app is not code-signed. Your antivirus may also scan or question it.
 
-Meong needs 64-bit Windows 10 or 11 and at least one AI CLI, installed and logged in: Claude Code, Codex or opencode.
+Meong needs 64-bit Windows 10 or 11 and an account for one AI: Claude (a paid plan or an API account), ChatGPT (Codex) or a provider that opencode supports. The first start asks which one you want, runs its official installer if it is not on your PC yet, and opens its login.
 
 - **Update**: Settings > Meong app > **Check for updates**. Meong downloads the new version from this page and restarts. Settings, chats and cat memories are kept. On 1.4.0 or older: close Meong, then run the new installer
 - **Uninstall**: Windows Settings > Apps. Your data stays unless you tick the box to delete it

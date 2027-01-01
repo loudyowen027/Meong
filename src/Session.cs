@@ -54,6 +54,7 @@ namespace Meong
             if (ai == "codex")
             {
                 string p = OnPath("codex"); if (p != null) return p;
+                p = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "OpenAI", "Codex", "bin", "codex.exe"); if (File.Exists(p)) return p; p = null;
                 string dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "OpenAI", "Codex", "bin");
                 DateTime best = DateTime.MinValue;
                 if (Directory.Exists(dir)) foreach (string d in Directory.GetDirectories(dir))
@@ -74,10 +75,12 @@ namespace Meong
             return c.Exe.IndexOfAny(new char[] { '\\', '/' }) >= 0 ? null : OnPath(c.Exe);
         }
 
+        /// <summary>The PATH as it is saved now: what was installed while Meong runs is not in its own copy yet.</summary>
+        static string Fresh() { try { return Environment.GetEnvironmentVariable("PATH", EnvironmentVariableTarget.User) ?? ""; } catch (System.Security.SecurityException) { return ""; } }
         static string OnPath(string name)
         {
             string[] exts = Path.HasExtension(name) ? new string[] { "" } : new string[] { ".exe", ".cmd" };
-            foreach (string raw in (Environment.GetEnvironmentVariable("PATH") ?? "").Split(';'))
+            foreach (string raw in ((Environment.GetEnvironmentVariable("PATH") ?? "") + ";" + Fresh()).Split(';'))
             {
                 string d = raw.Trim().Trim('"');
                 if (d.Length < 3 || d[1] != ':' || d.IndexOfAny(Path.GetInvalidPathChars()) >= 0) continue;

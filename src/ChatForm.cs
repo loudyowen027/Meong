@@ -105,7 +105,7 @@ namespace Meong
             Tip(fresh, L.T("New chat", "Obrolan baru")); Tip(more, L.T("Menu: settings, look, font size, and more", "Menu: pengaturan, tampilan, ukuran font, dan lainnya")); tips.SetToolTip(all, L.T("Doesn't ask again until this chat ends. Turn off: /permissions", "Nggak nanya lagi sampai obrolan ini selesai. Matiin: /permissions"));
             log.AccessibleName = L.T("Conversation", "Isi obrolan"); input.AccessibleName = L.T("Message", "Pesan"); menu.AccessibleName = L.T("Command menu", "Menu perintah");
             no.Text = L.T("Deny", "Tolak"); yes.Text = L.T("Allow", "Izinkan"); all.Text = L.T("Allow all in this chat", "Izinkan semua obrolan ini"); hint.Text = menu.Visible ? Hint1 : Hint0;
-            gauge.Words(); Header(); SendState(); AskTitle(); if (status != null) status.Words();
+            gauge.Words(); Header(); SendState(); AskTitle(); if (status != null) status.Words(); if (setup != null) setup.Words();
             if (Log.Items.Count == 0 && !pet.S.Busy) { Wipe(); Welcome(); }
         }
         void Tip(Button b, string s) { b.AccessibleName = s; tips.SetToolTip(b, s); }
@@ -143,7 +143,7 @@ namespace Meong
                 if (size) { foreach (Block b in blocks) b.Wide = 0; Refit(); }
                 if (end || !size) ToEnd(); else ScrollTo(top);
             }
-            Links(); wall.Reload(image); Opacity = app.Cfg.Opacity / 100.0; if (status != null) status.Relook();
+            Links(); wall.Reload(image); Opacity = app.Cfg.Opacity / 100.0; if (status != null) status.Relook(); if (setup != null) setup.Relook();
         }
 
         /// <summary>Keeps the chat open while a window of Windows itself, like the file picker, has the focus.</summary>
@@ -154,7 +154,7 @@ namespace Meong
             if (!closing && !IsDisposed && Visible) { Activate(); Take(); }
         }
         /// <summary>The keyboard goes to the settings when they are open, otherwise to the message box.</summary>
-        void Take() { if (status != null) status.Take(); else input.Focus(); }
+        void Take() { if (status != null) status.Take(); else if (setup != null) setup.Focus(); else input.Focus(); }
 
         protected override CreateParams CreateParams { get { CreateParams p = base.CreateParams; p.ExStyle |= asApp ? 0x40000 : 0x80; if (asApp) p.Style |= 0x20000; p.ClassStyle |= 0x20000; return p; } }
         protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); Corners(); }
@@ -351,7 +351,24 @@ namespace Meong
             Location = new Point(Math.Max(wa.Left + S(4), Math.Min(wa.Right - Width - S(4), px)), py);
         }
 
-        public void Open() { Header(); Corners(); SizeLook(); Place(); Fit(); Show(); Activate(); Take(); ToEnd(); }
+        public void Open() { Header(); Corners(); SizeLook(); Place(); Fit(); Show(); Activate(); Take(); ToEnd(); Gated(); }
+
+        // ---------------------------------------------------------------- no AI yet
+        SetupPanel setup;
+        /// <summary>Checks once whether the AI of this cat can answer, and opens the setup when it surely can't.</summary>
+        void Gated()
+        {
+            string ai = pet.Cfg.Ai; if (ai.StartsWith("custom:") || setup != null || status != null) return; // the settings stay; PanelClosed comes back here
+            if (Gate.Known(ai) == Ready.Unknown) Gate.Check(ai, app.Ui, delegate { if (!closing && !IsDisposed && Visible && status == null && pet.Cfg.Ai == ai && Gate.Shut(ai)) Setup(); });
+            else if (Gate.Shut(ai)) Setup();
+        }
+        public void Setup()
+        {
+            if (setup != null || closing || Asking || asking != null || pet.S.Busy) return;
+            if (status != null) status.Close(); CloseMenu(); Rectangle r = Inner; setup = new SetupPanel(app, pet, this); setup.Bounds = new Rectangle(r.X, r.Y + head.Height, r.Width, r.Height - head.Height);
+            Controls.Add(setup); setup.BringToFront();
+        }
+        public void SetupClosed() { setup = null; if (!closing && !IsDisposed && Visible) { input.Focus(); ToEnd(); } }
 
         void OnKey(object s, KeyEventArgs e)
         {
@@ -370,6 +387,7 @@ namespace Meong
         {
             string s = input.Text.Trim(), said = s; if (s.Length == 0 && shots.Pics.Count == 0) return;
             if (Local(s) || pet.S.Busy) return;
+            if (!pet.Cfg.Ai.StartsWith("custom:") && Gate.Shut(pet.Cfg.Ai)) { Setup(); return; } // the text stays where it is
             if (shots.Pics.Count > 0 && Blind()) return;
             input.Clear();
             if (s.Length > 0) { history.Add(s); if (history.Count > 50) history.RemoveAt(0); histAt = history.Count; }
@@ -549,12 +567,12 @@ namespace Meong
         /// <summary>Opens the panel inside the chat: 0 = status, 1 = tokens, 2 = settings, there with a page.</summary>
         void ShowStatus(int tab, string page)
         {
-            if (Asking || asking != null || !Visible) return;
+            if (Asking || asking != null || !Visible) return; if (setup != null) setup.Drop();
             if (status != null) status.Tab(tab); else { CloseMenu(); status = new StatusPanel(app, pet, this, tab); Controls.Add(status); status.BringToFront(); }
             if (page != null) status.Open(page, null, null);
             status.Take();
         }
-        public void PanelClosed() { status = null; if (!closing && !IsDisposed && Visible) { input.Focus(); ToEnd(); } }
+        public void PanelClosed() { status = null; if (!closing && !IsDisposed && Visible) { input.Focus(); ToEnd(); app.Ui.Post(delegate { if (!closing && !IsDisposed && Visible) Gated(); }, null); } }
         public void Later(int tab, string page) { app.Ui.Post(delegate { if (!closing) ShowStatus(tab, page); }, null); }
         public void CatRow(Action<StatusPanel> a) { app.Ui.Post(delegate { if (closing) return; ShowStatus(2, null); if (status != null) a(status); }, null); }
         public void SetEffort(string v) { pet.Cfg.Effort = v == "auto" ? "" : v; app.Cfg.Save(); Info("Effort: " + v + L.T(". Used from the next message on.", ". Kepakai mulai pesan berikutnya.")); ToEnd(); }
@@ -572,7 +590,12 @@ namespace Meong
             told = true; Info(L.T("\nThis chat is getting long (" + StatusPanel.Count(pet.S.Length) + " tokens), and the AI reads all of it again at every step. New topic? A new chat is cheaper: /new", "\nObrolan ini udah panjang (" + StatusPanel.Count(pet.S.Length) + " token), dan AI-nya baca ulang semuanya di tiap langkah. Ganti topik? Lebih hemat di obrolan baru: /new"));
         }
         public void SetIzin(string v) { if (v == "all") AllowNote(); pet.SetMode(v); if (v != "all") Info(L.T("Permissions: ", "Izin: ") + pet.ModeText + L.T(". Used from the next message on.", ". Kepakai mulai pesan berikutnya.")); ToEnd(); }
-        public void Login() { if (pet.Cfg.Ai == "claude") Info(L.T("In the terminal that opens, type /login.", "Di terminal yang kebuka, ketik /login.")); Terminal(null); }
+        public void Login()
+        {
+            string ai = pet.Cfg.Ai, c = Gate.Login(ai); if (Gate.Ais[2] != ai && !ai.StartsWith("custom:") && c == null) { Gate.Forget(ai); Gated(); return; }
+            if (c == null) { Terminal(null); return; }
+            try { Gate.Window(c, "Login " + Cli.Label(ai), app.Ui, delegate { Gate.Forget(ai); if (!closing && !IsDisposed && Visible) Gated(); }); } catch (Exception e) { Info(e.Message); }
+        }
         public void Terminal(string session) { try { Cli.OpenTerminal(pet.Cfg, session); } catch (Exception e) { Info(e.Message); } }
 
         void Suggest()
@@ -631,7 +654,7 @@ namespace Meong
         void Welcome() { string ai = Cli.Label(pet.Cfg.Ai); Info(L.T("Meow! How can I help?\nThis uses the account already set up in the " + ai + " CLI.", "Meong! Mau dibantu apa?\nLogin-nya ikut akun yang udah kepasang di CLI " + ai + ".")); }
         public void Restart()
         {
-            bool had = Log.Items.Count > 0; Log = new ChatLog(); told = false; Wipe(); Welcome();
+            bool had = Log.Items.Count > 0; Log = new ChatLog(); told = false; Wipe(); Welcome(); if (Visible) Gated();
             if (had) Info(L.T("Your last chat is saved. To go back: the history button above, or /history.", "Obrolan tadi kesimpen. Buat balik: tombol riwayat di atas, atau /history."));
             Header(); SendState(); Permission();
         }
@@ -710,7 +733,7 @@ namespace Meong
         void ScrollTo(int at) { Point p = log.Scrolled; p.Y = Math.Max(0, p.Y + log.GetPositionFromCharIndex(at).Y); log.Scrolled = p; }
         /// <summary>How wide a line of the conversation can be.</summary>
         int Column { get { return log.RightMargin > 0 ? log.RightMargin : log.Width - SystemInformation.VerticalScrollBarWidth; } }
-        void ToEnd() { if (Visible) { log.Select(log.TextLength, 0); log.ScrollToCaret(); } }
+        public void ToEnd() { if (Visible) { log.Select(log.TextLength, 0); log.ScrollToCaret(); } }
 
         // ---------------------------------------------------------------- your messages (on a colored field) and the steps of the AI (folded)
         /// <summary>A part of the transcript that is more than text: a message of the user, steps, a note of Meong itself, or something inside an answer (Code, Quote, Rule, Grid).</summary>
@@ -925,7 +948,7 @@ namespace Meong
         public void Done(bool ok, string err)
         {
             StreamEnd(); if (!ok && !string.IsNullOrEmpty(err)) { Add("\n" + err + "\n", th.Error, ty.Text, th.Bg); Log.Add("e", err); }
-            if (ok) LongChat();
+            if (ok) LongChat(); else { Gate.Forget(pet.Cfg.Ai); if (Visible) Gated(); } // perhaps the login ran out
             Keep(); SendState(); ToEnd();
         }
 

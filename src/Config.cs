@@ -34,6 +34,7 @@ namespace Meong
         public List<CustomCli> Custom = new List<CustomCli>();
         public double Scale = 3;                             // size of the cats, in steps of 0.1
         public bool HideFullscreen = true, HideCats, Saver = true; // Saver: new chats use fewer tokens
+        public bool New;                                     // there was no config yet: the first start on this PC
         public int StripW;                                   // width of the strip with the cats beside a big chat, without display scaling, 0 = default
         public const int MinScale = 1, MaxScale = 12;
         public const int MinOpacity = 30, DefaultClear = 40, DefaultPlate = 75; // lower than 30% and the chat can't be found again
@@ -51,7 +52,7 @@ namespace Meong
         public static Config Load()
         {
             Config c = new Config();
-            try { if (File.Exists(FilePath)) c.Read(Json.Parse(File.ReadAllText(FilePath, Encoding.UTF8))); }
+            try { if (!File.Exists(FilePath)) c.New = true; else c.Read(Json.Parse(File.ReadAllText(FilePath, Encoding.UTF8))); }
             catch (Exception)
             {
                 c = new Config();

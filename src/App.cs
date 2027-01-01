@@ -25,6 +25,7 @@ namespace Meong
                 Application.ThreadException += delegate(object s, ThreadExceptionEventArgs e) { App.Log(e.Exception); };
                 Updater.Clean();
                 App app = new App(Config.Load());
+                if (app.Cfg.New) app.Ui.Post(delegate { app.Pets[0].OpenChat(); app.Pets[0].Chat.Setup(); }, null); // first choose an AI
                 Application.Run(app);
                 GC.KeepAlive(m);
             }
@@ -487,7 +488,7 @@ namespace Meong
         {
             List<Choice> l = new List<Choice>(); List<string> ids = new List<string>(new string[] { "claude", "codex", "opencode" });
             foreach (CustomCli x in Cfg.Custom) ids.Add("custom:" + x.Name);
-            foreach (string a in ids) { bool there = Cli.Find(a) != null; Choice o = new Choice(a, Cli.Label(a), there ? "" : L.T("Not on this PC yet", "Belum ada di PC ini"), k.Ai == a); o.Off = !there; l.Add(o); }
+            foreach (string a in ids) { bool there = Cli.Find(a) != null; Choice o = new Choice(a, Cli.Label(a), there ? "" : a.StartsWith("custom:") ? L.T("Not on this PC yet", "Belum ada di PC ini") : L.T("Not on this PC yet, click to install", "Belum ada di PC ini, klik buat pasang"), k.Ai == a); o.Off = !there && a.StartsWith("custom:"); l.Add(o); }
             return l;
         }
         public void SetAi(PetForm p, string a) { if (p.Cfg.Ai == a || !p.CanLeave()) return; p.Cfg.Ai = a; p.Cfg.Model = ""; Cfg.Save(); p.Fresh(); }
