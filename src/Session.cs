@@ -8,7 +8,8 @@ using System.Threading;
 
 namespace Meong
 {
-    sealed class PermReq { public string Id, Tool; public object Input; }
+    /// <summary>Up: Auto wants a stronger model, for the reason in Why.</summary>
+    sealed class PermReq { public string Id, Tool, Why; public object Input; public bool Up; }
 
     interface ISink
     {
@@ -17,11 +18,20 @@ namespace Meong
         void Tool(string line);
         void PermissionChanged();
         void Finished(bool ok, string error);
+        /// <summary>A line about the level of the model "Auto", or null when only the state changed.</summary>
+        void Climb(string line);
+        /// <summary>A turn this window did not start: a message from the Claude app or the web, or null when the AI goes on by itself.</summary>
+        void Remote(string text);
+        void Note(string text);
     }
 
     static class Cli
     {
         public static Config Cfg;
+
+        public static string ChromeKey = "Software\\Google\\Chrome\\NativeMessagingHosts\\com.anthropic.claude_code_browser_extension";
+        /// <summary>Claude Code and its Chrome extension have been connected on this PC. In -p mode the CLI only offers the browser with --chrome.</summary>
+        public static bool Chrome { get { using (Microsoft.Win32.RegistryKey k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(ChromeKey)) return k != null; } }
 
         public static string Label(string ai)
         {
@@ -155,20 +165,23 @@ namespace Meong
     }
 
     /// <summary>One conversation. A CLI process only lives while it is answering; the next message resumes by session id.</summary>
-    sealed class Session
+    sealed partial class Session
     {
         sealed class Turn
         {
             public Process P; public IntPtr Job; public volatile Stream In;
             public readonly object Lock = new object(), PipeLock = new object(); // Lock: lifetime, PipeLock: stdin writes (may block)
-            public string Ai, Sid, Err, LastText; public bool Result, Ok, Streamed, AnyText, Assistant, Stopped, Dead; public volatile int Lines;
+            public string Ai, Sid, Err, LastText; public bool Result, Ok, Streamed, AnyText, Assistant, Stopped; public volatile bool Dead, Sync; public volatile int Lines, Turns; public string Key;
             public readonly StringBuilder StdErr = new StringBuilder();
+            public bool Climbs; public int Rung, Fails; public volatile bool Forced; public readonly Auto.Sieve Sieve = new Auto.Sieve(); public readonly List<string> Open = new List<string>(); // for the model "Auto"
 
             public void Write(object msg)
             {
                 byte[] b = new UTF8Encoding(false).GetBytes(Json.Write(msg) + "\n");
                 lock (PipeLock) { if (In == null) return; try { In.Write(b, 0, b.Length); In.Flush(); } catch (IOException) { } catch (ObjectDisposedException) { } }
             }
+            /// <summary>Ready for the next turn of a process that stays. Only while its reader waits in Settle.</summary>
+            public void Fresh() { Fails = 0; Open.Clear(); Err = LastText = null; Result = Ok = Streamed = AnyText = Assistant = Stopped = false; Turns++; lock (StdErr) StdErr.Length = 0; }
             public void CloseIn() { lock (PipeLock) { if (In == null) return; try { In.Close(); } catch (IOException) { } In = null; } }
             public void Kill() { lock (Lock) { if (!Dead && Job != IntPtr.Zero) Native.TerminateJobObject(Job, 1); } }
         }
@@ -177,6 +190,14 @@ namespace Meong
         static readonly Regex Ansi = new Regex("\x1B(\\[[0-9;?]*[ -/]*[@-~]|\\][^\x07]*\x07)");
         readonly SynchronizationContext ui; readonly ISink sink; readonly CatCfg cfg;
         Turn cur;
+        /// <summary>A synced process between two turns. It has to stay: the Claude app can only reach the chat through it.
+        /// It is always killed, never closed: on a normal exit the CLI archives the chat, and it is gone from the list in the app.</summary>
+        Turn live;
+        public bool Live { get { return live != null; } }
+        /// <summary>Where this chat can be opened on the web, null while it is not synced.</summary>
+        public string Url;
+        /// <summary>Lets go of the process that waits for messages from the app. A turn that is running goes on.</summary>
+        public void Unsync() { Turn t = live; live = null; Url = null; if (t != null) ThreadPool.QueueUserWorkItem(delegate { t.Kill(); }); }
         public string Id;
         /// <summary>Tells the AI who it is and what it remembers.</summary>
         public Func<string> Soul;
@@ -190,14 +211,14 @@ namespace Meong
         /// <summary>Tokens the AI read for its latest step: about the length of this conversation. 0 = unknown.</summary>
         public int Length;
         /// <summary>The settings a message sent now would use.</summary>
-        public CatCfg Now() { CatCfg c = cfg.Copy(); c.Saver = Saver; return c; }
+        public CatCfg Now() { CatCfg c = cfg.Copy(); c.Saver = Saver; c.Rung = Rung; c.Sync = c.Ai == "claude" && Cli.Cfg != null && Cli.Cfg.Sync; return c; }
         public readonly List<PermReq> Pending = new List<PermReq>();
         bool allowAll;
         /// <summary>Says yes to every permission request in this conversation. Never saved; Reset turns it off.</summary>
         public bool AllowAll
         {
             get { return allowAll; }
-            set { allowAll = value; if (value) foreach (PermReq r in Pending.ToArray()) Answer(r, true); }
+            set { allowAll = value; if (value) foreach (PermReq r in Pending.ToArray()) if (!r.Up) Answer(r, true); }
         }
 
         public Session(CatCfg c, ISink s, SynchronizationContext u) { cfg = c; sink = s; ui = u; }
@@ -234,11 +255,13 @@ namespace Meong
                 a.AddRange(new string[] { "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages",
                     "--permission-prompt-tool", "stdio", "--permission-mode", c.Mode == "edit" ? "acceptEdits" : "manual",
                     "--disallowedTools", "AskUserQuestion,EnterPlanMode,ExitPlanMode,CronCreate,ScheduleWakeup" + (c.Saver ? Meong.Saver.NoTools : "") });
+                if (c.Sync) a.Add("--replay-user-messages"); // how we get to see what was typed in the app
                 if (c.Saver) { a.Add("--autocompact"); a.Add(Meong.Saver.Window.ToString()); }
                 if (c.Mode == "chat") a.AddRange(new string[] { "--strict-mcp-config", "--tools", "" });
-                if (!string.IsNullOrEmpty(c.Model)) { a.Add("--model"); a.Add(c.Model); }
-                string effort = Meong.Saver.Effort(c); if (!string.IsNullOrEmpty(effort)) { a.Add("--effort"); a.Add(effort); }
-                string extra = (c.Soul ?? "") + (c.Saver ? (string.IsNullOrEmpty(c.Soul) ? "" : "\n\n") + Meong.Saver.Rules(c) : ""); if (extra != "") { a.Add("--append-system-prompt"); a.Add(extra); }
+                else if (Cli.Chrome) a.Add("--chrome"); // the user's own browser; the extension and our permission question still decide
+                bool auto = Auto.On(c); string model = auto ? Auto.Model(c.Rung) : c.Model; if (!string.IsNullOrEmpty(model)) { a.Add("--model"); a.Add(model); }
+                string effort = auto ? Auto.Effort(c.Rung) : Meong.Saver.Effort(c); if (!string.IsNullOrEmpty(effort)) { a.Add("--effort"); a.Add(effort); }
+                string extra = (c.Soul ?? "") + (c.Saver ? (string.IsNullOrEmpty(c.Soul) ? "" : "\n\n") + Meong.Saver.Rules(c) : ""); if (auto) extra += (extra == "" ? "" : "\n\n") + Auto.Rules(c.Rung); if (extra != "") { a.Add("--append-system-prompt"); a.Add(extra); }
                 if (id != null) { a.Add("--resume"); a.Add(id); }
             }
             else if (c.Ai == "codex")
@@ -271,11 +294,14 @@ namespace Meong
         }
 
         public void Send(string prompt) { Send(prompt, null); }
-        public void Send(string prompt, IList<Pic> pics)
+        public void Send(string prompt, IList<Pic> pics) { if (Busy) return; NewTask(); Go(prompt, pics); }
+        void Go(string prompt, IList<Pic> pics)
         {
-            if (Busy) return;
-            CatCfg c = Now(); saver = c.Saver; Turn t = new Turn(); t.Ai = cfg.Ai; cur = t; Typing = false; Pending.Clear();
-            string id = Id; if (Soul != null) c.Soul = Soul();
+            CatCfg c = Now(); saver = c.Saver; Typing = false; Pending.Clear(); string id = Id, key = c.Sync ? string.Join("\n", BuildArgs(c, null).ToArray()) + "\n" + c.Folder : null;
+            Turn w = live;
+            if (w != null && !w.Dead && w.Key == key && w.Sid == id) { live = null; cur = w; ThreadPool.QueueUserWorkItem(delegate { w.Write(Message(prompt, pics)); }); return; }
+            Unsync(); Turn t = new Turn(); t.Ai = cfg.Ai; t.Climbs = Auto.On(c); t.Rung = c.Rung; t.Sync = c.Sync; t.Key = key; cur = t;
+            if (Soul != null) c.Soul = Soul();
             Thread th = new Thread(delegate() { Run(t, c, id, prompt, pics); }, 256 * 1024);
             th.IsBackground = true; th.Start();
         }
@@ -315,7 +341,7 @@ namespace Meong
                 t.P.BeginErrorReadLine();
                 ThreadPool.QueueUserWorkItem(delegate
                 {
-                    if (c.Ai == "claude") t.Write(Message(prompt, pics));
+                    if (c.Ai == "claude") { if (c.Sync) t.Write(Json.Obj("type", "control_request", "request_id", "sync", "request", Json.Obj("subtype", "remote_control", "enabled", true))); t.Write(Message(prompt, pics)); }
                     else
                     {
                         byte[] b = new UTF8Encoding(false).GetBytes(prompt);
@@ -331,10 +357,54 @@ namespace Meong
             catch (Exception e) { t.Err = e.Message; }
             lock (t.Lock) { t.Dead = true; if (t.Job != IntPtr.Zero) Native.CloseHandle(t.Job); if (t.P != null) t.P.Dispose(); }
             t.CloseIn(); foreach (string f in files) Pic.Drop(f);
-            Post(t, delegate { Finish(t, code); });
+            ui.Post(delegate { if (live == t) { live = null; Url = null; } }, null);
+            Post(t, delegate { Finish(t, code, false); });
         }
 
-        void Finish(Turn t, int code)
+        /// <summary>The turn is over but the process stays. The reader waits here, so nothing of a next turn gets mixed in.</summary>
+        void Settle(Turn t)
+        {
+            using (ManualResetEvent done = new ManualResetEvent(false))
+            {
+                ui.Post(delegate { try { if (cur == t) Finish(t, 0, true); } finally { done.Set(); } }, null);
+                while (!done.WaitOne(1000)) if (t.Dead) { done.WaitOne(); break; }
+            }
+        }
+
+        /// <summary>A turn began. When nobody here asked for it, it came from the app or the web.</summary>
+        void Begin(Turn t, string text)
+        {
+            ui.Post(delegate
+            {
+                if (cur == null && live == t) { live = null; cur = t; Typing = false; sink.Remote(null); }
+                if (cur == t && text != null) sink.Remote(text);
+            }, null);
+        }
+
+        void Synced(Turn t, object r)
+        {
+            string url = Json.S(r, "response", "session_url"), err = Json.S(r, "error");
+            if (Json.S(r, "subtype") == "success") { ui.Post(delegate { if (cur == t || live == t) Url = url; }, null); return; }
+            ui.Post(delegate
+            {
+                t.Sync = false; if (live == t) Unsync(); else if (cur != t) return;
+                sink.Note(L.T("\nThis chat isn't synced to the Claude app: ", "\nObrolan ini nggak kesinkron ke app Claude: ") + Safe(err ?? "?"));
+            }, null);
+        }
+
+        static string Said(object o)
+        {
+            string s = Json.S(o, "message", "content"); if (s != null) return s;
+            StringBuilder b = new StringBuilder();
+            foreach (object p in Json.L(o, "message", "content"))
+            {
+                string k = Json.S(p, "type"), x = k == "text" ? Json.S(p, "text") : k == "image" ? L.T("[image]", "[gambar]") : null;
+                if (x != null) b.Append(b.Length > 0 ? "\n" : "").Append(x);
+            }
+            return b.ToString();
+        }
+
+        void Finish(Turn t, int code, bool stays)
         {
             if (t.Sid != null && (t.Result || t.Assistant) && IdOk.IsMatch(t.Sid)) Id = t.Sid;
             bool ok = t.Ai == "claude" || t.Ai == "codex" ? t.Result && t.Ok : code == 0 && t.Err == null;
@@ -348,7 +418,9 @@ namespace Meong
                 if (err.Contains("No conversation found")) { Id = null; err += L.T("\nThe old chat is gone, send your message again to start a new one.", "\nObrolan lama udah nggak ada, kirim ulang buat mulai yang baru."); }
                 if (err == t.LastText) err = "";
             }
+            if (stays) { t.Fresh(); live = t; }
             cur = null; Typing = false; Pending.Clear(); if (t.Ai == "claude") Quota.Used();
+            if (Climbed(t, ok)) return;
             sink.PermissionChanged();
             sink.Finished(ok, err);
         }
@@ -360,8 +432,8 @@ namespace Meong
             Pending.Clear(); sink.PermissionChanged();
             if (t.Ai == "claude" && t.In != null)
             {
-                // ask politely so the conversation is saved, then make sure
-                ThreadPool.QueueUserWorkItem(delegate { t.Write(Json.Obj("type", "control_request", "request_id", "stop", "request", Json.Obj("subtype", "interrupt"))); Thread.Sleep(2500); t.Kill(); });
+                int turn = t.Turns; // ask politely so the conversation is saved, then make sure
+                ThreadPool.QueueUserWorkItem(delegate { t.Write(Json.Obj("type", "control_request", "request_id", "stop", "request", Json.Obj("subtype", "interrupt"))); Thread.Sleep(2500); if (t.Turns == turn) t.Kill(); });
             }
             else t.Kill();
         }
@@ -369,22 +441,25 @@ namespace Meong
         /// <summary>Immediately ends the current turn and forgets the conversation.</summary>
         public void Reset()
         {
-            Turn t = cur; cur = null; Id = null; Typing = false; allowAll = saver = false; Length = 0; Pending.Clear();
+            Unsync(); Turn t = cur; cur = null; Id = null; Typing = false; allowAll = saver = declined = false; Length = Rung = 0; Pending.Clear();
             if (t != null) { lock (t.Lock) t.Stopped = true; t.Kill(); }
         }
 
         public void Answer(PermReq r, bool allow)
         {
+            if (r.Up) { Decide(r, allow); return; }
             Turn t = cur; if (t == null || !Pending.Remove(r)) return;
             object d = allow ? Json.Obj("behavior", "allow", "updatedInput", r.Input)
-                             : Json.Obj("behavior", "deny", "message", L.T("The user declined this action. Don't try it another way; ask the user what they want.", "User menolak aksi ini. Jangan dicoba lewat cara lain; tanya user maunya gimana."));
+                             : Json.Obj("behavior", "deny", "message", NoMeans);
             ThreadPool.QueueUserWorkItem(delegate { t.Write(Json.Obj("type", "control_response", "response", Json.Obj("subtype", "success", "request_id", r.Id, "response", d))); });
             sink.PermissionChanged();
         }
 
         // ---------------------------------------------------------------- output parsing (reader thread)
-        void Emit(Turn t, string s) { if (string.IsNullOrEmpty(s)) return; t.AnyText = true; Post(t, delegate { Typing = true; sink.Text(s); }); }
-        void Block(Turn t, string s) { if (string.IsNullOrEmpty(s)) return; t.LastText = s; Emit(t, s); Post(t, sink.TextEnd); }
+        void Emit(Turn t, string s) { if (t.Climbs && !string.IsNullOrEmpty(s)) { s = t.Sieve.Put(s); if (t.Sieve.Seen) t.AnyText = true; } Show(t, s); }
+        void Show(Turn t, string s) { if (string.IsNullOrEmpty(s)) return; t.AnyText = true; Post(t, delegate { Typing = true; sink.Text(s); }); }
+        void Block(Turn t, string s) { if (string.IsNullOrEmpty(s)) return; t.LastText = s; Emit(t, s); TextEnd(t); }
+        void TextEnd(Turn t) { if (t.Climbs) Show(t, t.Sieve.End()); Post(t, sink.TextEnd); }
         void ToolLine(Turn t, string s) { s = OneLine(s); Post(t, delegate { Typing = true; sink.Tool(s); }); }
 
         void Line(Turn t, string line)
@@ -400,7 +475,9 @@ namespace Meong
         {
             string type = Json.S(o, "type");
             bool main = Json.Get(o, "parent_tool_use_id") == null;
-            if (type == "system") { if (Json.S(o, "subtype") == "init") t.Sid = Json.S(o, "session_id"); }
+            if (type == "system") { if (Json.S(o, "subtype") == "init") { t.Sid = Json.S(o, "session_id"); if (t.Sync) Begin(t, null); } }
+            else if (type == "control_response") { if (Json.S(o, "response", "request_id") == "sync") Synced(t, Json.Get(o, "response")); }
+            else if (type == "user") { if (t.Climbs && main) Count(t, o); if (t.Sync && main && Json.B(o, "isReplay", false) && Json.S(o, "origin", "kind") == "human") Begin(t, Said(o)); }
             else if (type == "stream_event" && main)
             {
                 string ev = Json.S(o, "event", "type");
@@ -417,10 +494,10 @@ namespace Meong
                     string bt = Json.S(b, "type");
                     if (bt == "text")
                     {
-                        if (t.Streamed) { t.Streamed = false; t.LastText = Json.S(b, "text"); Post(t, sink.TextEnd); }
+                        if (t.Streamed) { t.Streamed = false; t.LastText = Json.S(b, "text"); TextEnd(t); }
                         else Block(t, Json.S(b, "text"));
                     }
-                    else if (bt == "tool_use") ToolLine(t, Describe(Json.S(b, "name"), Json.Get(b, "input")));
+                    else if (bt == "tool_use") { if (t.Climbs) { t.Sieve.Clear(); t.Open.Add(Json.S(b, "id") ?? ""); } ToolLine(t, Describe(Json.S(b, "name"), Json.Get(b, "input"))); }
                 }
             }
             else if (type == "control_request")
@@ -438,7 +515,7 @@ namespace Meong
                 string id = Json.S(o, "request_id");
                 Post(t, delegate { Pending.RemoveAll(delegate(PermReq r) { return r.Id == id; }); sink.PermissionChanged(); });
             }
-            else if (type == "result" && Json.S(o, "origin", "kind") == "task-notification") Notified(t); // about work an earlier turn left behind, the user's message comes after it
+            else if (type == "result" && !t.Sync && Json.S(o, "origin", "kind") == "task-notification") Notified(t); // about work an earlier turn left behind, the user's message comes after it
             else if (type == "result")
             {
                 t.Result = true; t.Ok = !Json.B(o, "is_error", false); t.Sid = Json.S(o, "session_id") ?? t.Sid;
@@ -449,6 +526,7 @@ namespace Meong
                     List<string> errs = new List<string>(); foreach (object e in Json.L(o, "errors")) if (e is string) errs.Add((string)e);
                     t.Err = !string.IsNullOrEmpty(res) ? res : string.Join("\n", errs.ToArray());
                 }
+                if (t.Sync) { Settle(t); return; }
                 t.CloseIn();
                 Linger(t);
             }

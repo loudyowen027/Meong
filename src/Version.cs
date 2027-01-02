@@ -10,5 +10,5 @@ using System.Reflection;
 
 namespace Meong
 {
-    static class Ver { public const string Now = "1.6.0"; }
+    static class Ver { public const string Now = "1.7.0"; }
 }

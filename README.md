@@ -67,7 +67,9 @@ Cats groom each other, chase the feather wand and nap together.
 - **Up to 5 cats**, each with its own name, color, AI, folder and memory. A slider sets their size, from 1x to 12x in steps of 0.1. They play, groom and nap together
 - **Care**: feed, pet and play with a ball or a feather wand
 - **Settings inside the chat**: AI and permissions, cat, look, language. The version is shown on the Meong app row
+- **Auto model** (Claude): `/model` > Auto starts on Sonnet medium and moves up to Sonnet high or Opus medium by itself when a task is too heavy. Opus high only after you say yes in the chat
 - **Status and tokens** (Claude): account, model, limits and context, plus a token saver
+- **Sync to the Claude app** (Claude, off by default): `/sync` or Settings > Advanced. The chat also shows up at claude.ai/code and in the Code tab of the Claude app, and you can reply from there while Meong runs. Needs a Claude subscription login
 - **History** of the last 200 chats, stored on your PC
 
 ## Permissions

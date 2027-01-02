@@ -491,7 +491,14 @@ namespace Meong
         void ISink.Text(string s) { Chat.Stream(s); }
         void ISink.TextEnd() { Chat.StreamEnd(); }
         void ISink.Tool(string s) { Chat.ToolLine(s); }
+        void ISink.Climb(string s) { if (gone) return; Chat.Climb(s); app.Wake(); }
         void ISink.PermissionChanged() { if (gone) return; if (chat != null || S.Pending.Count > 0) Chat.Permission(); if (S.Pending.Count > 0) Tell(L.T("asks for permission: ", "minta izin: ") + S.Pending[0].Tool); app.Wake(); }
+        void ISink.Note(string s) { if (gone) return; Chat.Info(s); Chat.ToEnd(); }
+        void ISink.Remote(string s)
+        {
+            if (gone) return; note = Bub.None; Touch(); Chat.Remote(s);
+            if (st == St.Walk || st == St.Sleep || st == St.Duo) Go(St.Sit); app.Wake();
+        }
         /// <summary>With the cat hidden there is no thought bubble, so use a Windows notification.</summary>
         void Tell(string s) { if (app.Parked || Off && !Chat.Visible) app.Notify(this, Cfg.Name + " " + s); }
         void ISink.Finished(bool ok, string err)

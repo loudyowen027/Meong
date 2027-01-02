@@ -137,13 +137,17 @@ namespace Meong
 
         public static bool FullscreenOn(Screen s)
         {
-            IntPtr f = Native.GetForegroundWindow();
+            return Covers(Native.GetForegroundWindow(), s);
+        }
+
+        public static bool Covers(IntPtr f, Screen s)
+        {
             if (f == IntPtr.Zero || IsOwn(f)) return false;
             Native.RECT r; if (!Native.GetWindowRect(f, out r) || !r.ToRect().Contains(s.Bounds)) return false;
             // a maximized normal window also overlaps the edges, but it still has a caption
             if (Native.IsZoomed(f) && (Native.GetWindowLong(f, -16) & 0xC00000) == 0xC00000) return false;
             string c = ClassOf(f);
-            return c != "Progman" && c != "WorkerW" && c != "Shell_TrayWnd" && c != "XamlExplorerHostIslandWindow" && c != "Windows.UI.Core.CoreWindow";
+            return c != "Progman" && c != "WorkerW" && c != "Shell_TrayWnd" && c != "XamlExplorerHostIslandWindow" && c != "PortableDesktopGlass" && c != "Windows.UI.Core.CoreWindow";
         }
     }
 }

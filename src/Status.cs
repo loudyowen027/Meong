@@ -398,7 +398,7 @@ namespace Meong
                 Act("Model", chat.ModelName(), L.T("Smarter models use up your limit faster", "Makin pintar, makin cepat habis limitnya"), delegate { return chat.Models(false); }, delegate(string v) { chat.SetModel(v); note = Next; Reload(); });
                 Act(L.T("Thinking depth", "Kedalaman mikir"), EffortName(k.Effort), L.T("Deeper means slower answers", "Makin dalam, makin lama jawabnya"), delegate
                 {
-                    List<Choice> l = chat.Efforts(); foreach (Choice o in l) { o.Desc = o.Id == "auto" ? L.T("Adjusted to the model", "Disesuaiin sama modelnya") : o.Desc == "" ? o.Id : o.Desc + " · " + o.Id; o.Label = EffortName(o.Id); } return l;
+                    List<Choice> l = chat.Efforts(); foreach (Choice o in l) { o.Desc = o.Id == "auto" ? k.Model == Auto.Id ? o.Desc : L.T("Adjusted to the model", "Disesuaiin sama modelnya") : o.Desc == "" ? o.Id : o.Desc + " · " + o.Id; o.Label = EffortName(o.Id); } return l;
                 }, delegate(string v) { chat.SetEffort(v); note = Next; Reload(); });
             }
             if (!k.Ai.StartsWith("custom:")) Act(L.T("Permissions", "Izin"), pet.ModeText, L.T("What the AI may do on your PC", "Apa yang boleh AI lakuin di PC lo"), chat.Modes, delegate(string v) { chat.SetIzin(v); note = v == "all" ? L.T("The AI won't ask again in this chat.", "AI nggak bakal nanya lagi di obrolan ini.") : Next; Fill(); });
@@ -568,6 +568,7 @@ namespace Meong
             {
                 object s = Data("get_settings", "effective"); bool ready = s != null; CliInfo i = Catalog.Get(k); string style = Json.S(s, "outputStyle") ?? "default";
                 bool auto = Json.B(Data("get_context_usage"), "isAutoCompactEnabled", Json.B(s, "autoCompactEnabled", true));
+                Toggle(L.T("Sync to the Claude app", "Sinkron ke app Claude"), L.T("Claude chats also at claude.ai/code", "Obrolan Claude juga ada di claude.ai/code"), app.Cfg.Sync, delegate { note = chat.FlipSync(); });
                 if (ready) Toggle(L.T("Shorten long chats", "Ringkas obrolan panjang"), L.T("Auto-compact. Also applies in the terminal", "Auto-compact. Berlaku juga di terminal"), auto, delegate { Set("autoCompact", auto ? "false" : "true"); });
                 else Act(L.T("Shorten long chats", "Ringkas obrolan panjang"), Wait, L.T("Auto-compact. Also applies in the terminal", "Auto-compact. Berlaku juga di terminal"), null, null);
                 Act(L.T("Answer style", "Gaya jawaban"), ready ? style : Wait, L.T("Output style, only for this working folder", "Output style, khusus folder kerja ini"), delegate

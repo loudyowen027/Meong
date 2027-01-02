@@ -6,7 +6,7 @@ using System.Text;
 using System.Threading;
 using Meong;
 
-/// <summary>Talks to the real CLIs with tiny prompts. Usage: BackendTest unit|claude|claude2|leftover|stop|codex|opencode  workdir</summary>
+/// <summary>Talks to the real CLIs with tiny prompts. Usage: BackendTest unit|claude|claude2|sync|leftover|stop|codex|opencode  workdir</summary>
 static class BackendTest
 {
     sealed class Inline : SynchronizationContext { readonly object l = new object(); public override void Post(SendOrPostCallback d, object s) { lock (l) d(s); } }
@@ -18,6 +18,8 @@ static class BackendTest
         public void TextEnd() { T.Append('\n'); }
         public void Tool(string l) { Tools.Append(l).Append('\n'); }
         public void PermissionChanged() { if (S.Pending.Count == 0) return; PermReq r = S.Pending[0]; Asked++; LastPerm = r.Tool + " " + Json.Write(r.Input); if (Allow.HasValue) S.Answer(r, Allow.Value); }
+        public readonly StringBuilder Far = new StringBuilder(); public void Remote(string s) { if (s != null) Far.Append(s).Append('\n'); } public void Note(string s) { Far.Append("NOTE ").Append(s); }
+        public void Climb(string s) { if (s != null) Ups.Append(s).Append('\n'); } public readonly StringBuilder Ups = new StringBuilder();
         public void Finished(bool ok, string err) { Ok = ok; Err = err; Done.Set(); }
     }
     static int fails;
@@ -59,6 +61,17 @@ static class BackendTest
             Sink k = New("claude", "chat", dir); k.Allow = true;
             Ask(k, "Remember the word MANGGA. Then try to create a file t.txt; if you have no tool for it reply NOTOOL."); Check("chat mode has no tools", k.Ok && k.Asked == 0 && k.Tools.Length == 0 && Directory.GetFiles(dir).Length == 0, Info(k));
             Ask(k, "What word did I ask you to remember? One word."); Check("conversation continues", k.Ok && k.T.ToString().ToUpper().Contains("MANGGA"), Info(k));
+        }
+        else if (a[0] == "sync") // the process stays between messages; with a third argument: waits that many seconds for a message typed on the web
+        {
+            Cli.Cfg = Config.Load(); Cli.Cfg.Sync = true; Sink k = New("claude", "ask", dir); k.Allow = true;
+            Ask(k, "Meong sync test. Reply only: satu"); for (int i = 0; i < 100 && k.S.Url == null; i++) Thread.Sleep(100);
+            Check("synced, process stays", k.Ok && k.S.Live && k.S.Url != null && k.S.Url.StartsWith("https://claude.ai/code/"), Info(k) + k.Far); Console.WriteLine("URL " + k.S.Url); string id = k.S.Id, url = k.S.Url;
+            Ask(k, "Reply only: dua"); Check("second message, same chat", k.Ok && k.T.ToString().Contains("dua") && !k.T.ToString().Contains("satu") && k.S.Live && k.S.Id == id && k.Far.Length == 0, Info(k) + k.Far);
+            k.S.Send("Write a 3000 word story about a cat."); Thread.Sleep(4000); k.S.Stop(); bool d = k.Done.WaitOne(8000); Check("stop", d && !k.Ok && !k.S.Busy, Info(k)); Thread.Sleep(3000); Check("stop keeps the connection", k.S.Live, Info(k));
+            Ask(k, "Reply only: tiga"); Check("usable after stop", k.Ok && k.T.ToString().Contains("tiga"), Info(k));
+            if (a.Length > 2) { k.T.Length = 0; k.Done.Reset(); Console.WriteLine("WAITING"); d = k.Done.WaitOne(int.Parse(a[2]) * 1000); Check("message from the web arrives with its answer", d && k.Ok && k.Far.Length > 0 && k.T.Length > 0, Info(k) + " far=" + k.Far); Console.WriteLine("far=" + k.Far + " answer=" + k.T + " asked=" + k.Asked); }
+            k.S.Unsync(); Check("let go", !k.S.Live && k.S.Url == null, null); Cli.Cfg.Sync = false; Ask(k, "Which three words did I ask you to reply with? "); Check("chat goes on without sync", k.Ok && !k.S.Live && k.S.Id == id && k.T.ToString().Contains("tiga"), Info(k));
         }
         else if (a[0] == "leftover") // work left in the background makes the CLI report on it first, in a turn of its own
         {

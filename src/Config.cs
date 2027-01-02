@@ -14,6 +14,8 @@ namespace Meong
         public bool Pin; public int PinX, PinY;              // chat stays on screen at this spot, also while other apps are used
         public string Soul;                                  // what the AI is told about this cat; set per message, never saved here
         public bool Saver;                                   // token saver, decided when a chat starts; set per message, never saved here
+        public bool Sync;                                    // also in the Claude app and on the web; set per message, never saved here
+        public int Rung;                                     // level of the model "Auto"; set per message, never saved here
         public CatCfg Copy() { return (CatCfg)MemberwiseClone(); }
     }
 
@@ -33,7 +35,7 @@ namespace Meong
         public List<CatCfg> Cats = new List<CatCfg>();
         public List<CustomCli> Custom = new List<CustomCli>();
         public double Scale = 3;                             // size of the cats, in steps of 0.1
-        public bool HideFullscreen = true, HideCats, Saver = true; // Saver: new chats use fewer tokens
+        public bool HideFullscreen = true, HideCats, Sync, Saver = true; // Saver: new chats use fewer tokens
         public bool New;                                     // there was no config yet: the first start on this PC
         public int StripW;                                   // width of the strip with the cats beside a big chat, without display scaling, 0 = default
         public const int MinScale = 1, MaxScale = 12;
@@ -69,7 +71,7 @@ namespace Meong
         void Read(object r)
         {
             string lang = Json.S(r, "language"); if (lang == "en" || lang == "id") L.En = lang == "en";
-            HideFullscreen = Json.B(r, "hideFullscreen", true); HideCats = Json.B(r, "hideCats", false); Saver = Json.B(r, "tokenSaver", true);
+            HideFullscreen = Json.B(r, "hideFullscreen", true); HideCats = Json.B(r, "hideCats", false); Saver = Json.B(r, "tokenSaver", true); Sync = Json.B(r, "syncClaude", false);
             Scale = Sized(Dec(r, "scale", MinScale, MaxScale, Scale)); StripW = Int(r, "stripW", 0, 10000, 0); ChatFont = Int(r, "chatFont", MinFont, MaxFont, ChatFont); Opacity = Int(r, "chatOpacity", MinOpacity, 100, Opacity); ChatColor = Int(r, "chatColor", -1, 0xFFFFFF, ChatColor); ImageClear = Int(r, "chatImageClear", 10, 100, ImageClear); ImageBlur = Int(r, "chatImageBlur", 0, 100, ImageBlur); TextPlate = Int(r, "chatTextPlate", 0, 100, TextPlate);
             string dd = Json.S(r, "chatDoodle") ?? ""; if (Doodle.Known(dd)) ChatDoodle = dd;
             string im = Json.S(r, "chatImage") ?? ""; if (System.Text.RegularExpressions.Regex.IsMatch(im, "^latar-[0-9a-f]{32}\\.png$")) ChatImage = im; // only files Meong made itself: this one gets deleted
@@ -100,7 +102,7 @@ namespace Meong
             List<object> cats = new List<object>(), cust = new List<object>();
             foreach (CatCfg k in Cats) cats.Add(Json.Obj("id", k.Id, "name", k.Name, "color", k.Color, "ai", k.Ai, "mode", k.Mode, "folder", k.Folder, "model", k.Model, "effort", k.Effort, "stay", k.Stay, "pin", k.Pin, "pinX", k.PinX, "pinY", k.PinY, "chatW", k.ChatW, "chatH", k.ChatH));
             foreach (CustomCli x in Custom) cust.Add(Json.Obj("name", x.Name, "exe", x.Exe, "args", x.Args));
-            string s = Json.Write(Json.Obj("language", L.En ? "en" : "id", "scale", Scale, "stripW", StripW, "hideFullscreen", HideFullscreen, "hideCats", HideCats, "tokenSaver", Saver, "chatFont", ChatFont, "chatOpacity", Opacity, "chatColor", ChatColor, "chatDoodle", ChatDoodle, "chatImage", ChatImage, "chatImageClear", ImageClear, "chatImageBlur", ImageBlur, "chatTextPlate", TextPlate, "cats", cats, "customCli", cust));
+            string s = Json.Write(Json.Obj("language", L.En ? "en" : "id", "scale", Scale, "stripW", StripW, "hideFullscreen", HideFullscreen, "hideCats", HideCats, "tokenSaver", Saver, "syncClaude", Sync, "chatFont", ChatFont, "chatOpacity", Opacity, "chatColor", ChatColor, "chatDoodle", ChatDoodle, "chatImage", ChatImage, "chatImageClear", ImageClear, "chatImageBlur", ImageBlur, "chatTextPlate", TextPlate, "cats", cats, "customCli", cust));
             try
             {
                 Directory.CreateDirectory(Dir);

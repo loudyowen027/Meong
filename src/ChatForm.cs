@@ -109,7 +109,13 @@ namespace Meong
             if (Log.Items.Count == 0 && !pet.S.Busy) { Wipe(); Welcome(); }
         }
         void Tip(Button b, string s) { b.AccessibleName = s; tips.SetToolTip(b, s); }
-        void AskTitle() { if (asking != null) permTitle.Text = pet.Cfg.Name + L.T(" asks for permission: ", " minta izin: ") + Session.Safe(asking.Tool ?? "?").Replace("\n", " "); }
+        void AskTitle()
+        {
+            if (asking == null) return; bool up = asking.Up; all.Visible = !up;
+            permTitle.Text = pet.Cfg.Name + (up ? L.T(" would like to use ", " mau pakai ") : L.T(" asks for permission: ", " minta izin: ")) + Session.Safe(asking.Tool ?? "?").Replace("\n", " ") + (up ? "?" : "");
+            no.Text = up ? L.T("No", "Nggak") : L.T("Deny", "Tolak"); yes.Text = up ? L.T("Yes", "Boleh") : L.T("Allow", "Izinkan");
+            if (up) permBox.Text = (asking.Why == "" ? "" : L.T("Why: ", "Alasannya: ") + Session.Safe(asking.Why) + "\r\n\r\n") + L.T("It is smarter, but uses up your limit a lot faster. With No it goes on with ", "Lebih pintar, tapi limit lo jauh lebih cepat habis. Kalau Nggak, dia lanjut pakai ") + Auto.Name(Auto.Top) + ".";
+        }
 
         void Bars(Control c) { Native.SetWindowTheme(c.Handle, th.Dark ? "DarkMode_Explorer" : null, null); }
 
@@ -393,11 +399,16 @@ namespace Meong
             if (s.Length > 0) { history.Add(s); if (history.Count > 50) history.RemoveAt(0); histAt = history.Count; }
             List<Pic> pics = shots.Take(); if (s.Length == 0) said = L.T("Look at this image.", "Lihat gambar ini.");
             foreach (Pic p in pics) { s += (s.Length > 0 ? "\n" : "") + "[" + L.T("image: ", "gambar: ") + Session.Safe(p.Name) + "]"; p.Dispose(); } // only the small preview goes, the image itself is still being sent
+            Mine(s); pet.Submit(said, pics); Keep(); SendState();
+        }
+        /// <summary>A message typed in the Claude app or on the web, null when the AI starts by itself.</summary>
+        public void Remote(string s) { if (!string.IsNullOrEmpty(s)) { StreamEnd(); Mine(Session.Safe(s)); Keep(); ToEnd(); } SendState(); }
+        void Mine(string s)
+        {
             You(s);
             if (Log.Title == "") Log.Title = Session.Safe(s).Replace('\r', ' ').Replace('\n', ' ');
             if (Log.Title.Length > 200) Log.Title = Log.Title.Substring(0, 200);
             Log.Ai = pet.Cfg.Ai; Log.Folder = pet.Cfg.Folder; Log.Cat = pet.Cfg.Name; Log.Add("u", s);
-            pet.Submit(said, pics); Keep(); SendState();
         }
 
         // ---------------------------------------------------------------- images
@@ -465,6 +476,7 @@ namespace Meong
             l.Add(Cmd("status", L.T("Account, model and MCP servers", "Akun, model, dan server MCP"), null, delegate { Later(0, null); }));
             l.Add(Cmd("token", L.T("Tokens of this chat, limits left", "Token obrolan ini dan sisa limit"), null, delegate { Later(1, null); }, "limit"));
             if (cl) l.Add(Cmd(L.T("saver", "hemat"), app.Cfg.Saver ? L.T("Turn the token saver off", "Matiin hemat token") : L.T("Use fewer tokens in new chats", "Hemat token di obrolan baru"), null, delegate { Info(FlipSaver()); }, "saver", "hemat"));
+            if (cl) l.Add(Cmd("sync", app.Cfg.Sync ? L.T("Stop showing chats in the Claude app", "Berhenti nampilin obrolan di app Claude") : L.T("Chats also in the Claude app and on the web", "Obrolan juga ada di app Claude dan web"), null, delegate { Info(FlipSync()); }, "sinkron"));
             l.Add(Cmd("new", L.T("Start a new chat", "Mulai obrolan baru"), null, delegate { pet.NewChat(); }, "clear"));
             l.Add(Cmd("history", L.T("Open an earlier chat", "Buka lagi obrolan lama"), Chats, delegate(string v) { ChatLog c = ChatStore.All().Find(delegate(ChatLog x) { return x.Key == v; }); if (c != null) pet.Resume(c); }, "riwayat", "resume"));
             if (pet.S.Busy) l.Add(Cmd("stop", L.T("Stop the current answer", "Hentikan jawaban yang lagi jalan"), null, delegate { pet.S.Stop(); }));
@@ -534,24 +546,26 @@ namespace Meong
         public List<Choice> Models(bool old)
         {
             List<Choice> l = new List<Choice>(); CliInfo i = Catalog.Get(pet.Cfg); string now = pet.Cfg.Model == "" ? "default" : pet.Cfg.Model;
+            if (pet.Cfg.Ai == "claude") l.Add(new Choice(Auto.Id, "Auto", L.T("Starts on Sonnet medium, moves up by itself when it gets heavy, up to Opus medium", "Mulai dari Sonnet medium, naik sendiri kalau berat, maksimal Opus medium"), now == Auto.Id));
             if (i != null && i.Models.Count > 0) { foreach (ModelInfo m in i.Models) if (old || !m.Old || m.Value == now) l.Add(new Choice(m.Value, m.Label, m.Desc, m.Value == now)); }
             else foreach (string v in new string[] { "default", "opus", "sonnet", "haiku" }) l.Add(new Choice(v, v, "", v == now));
             return l;
         }
         public void SetModel(string v)
         {
-            pet.Cfg.Model = v == "default" ? "" : v; app.Cfg.Save(); pet.Refreshed(); Info("Model: " + ModelName() + L.T(". Used from the next message on.", ". Kepakai mulai pesan berikutnya.")); ToEnd();
+            pet.Cfg.Model = v == "default" ? "" : v; if (v == Auto.Id) pet.Cfg.Effort = ""; pet.S.Picked(); app.Cfg.Save(); pet.Refreshed(); Info("Model: " + ModelName() + L.T(". Used from the next message on.", ". Kepakai mulai pesan berikutnya.")); ToEnd();
         }
         public string ModelName()
         {
+            if (Auto.On(pet.Cfg)) return "Auto (" + Auto.Name(pet.S.Rung) + ")";
             CliInfo i = Catalog.Get(pet.Cfg); ModelInfo m = i == null ? null : i.Model(pet.Cfg.Model);
             if (m == null) return pet.Cfg.Model == "" ? "default" : pet.Cfg.Model;
             return m.Value == "default" ? "default (" + m.Desc.Split('·')[0].Trim() + ")" : m.Label;
         }
         public List<Choice> Efforts()
         {
-            CliInfo i = Catalog.Get(pet.Cfg); ModelInfo m = i == null ? null : i.Model(pet.Cfg.Model);
-            List<Choice> l = new List<Choice>(); l.Add(new Choice("auto", "auto", L.T("The default of the CLI", "Ikut bawaan CLI"), pet.Cfg.Effort == ""));
+            bool au = Auto.On(pet.Cfg); CliInfo i = Catalog.Get(pet.Cfg); ModelInfo m = i == null ? null : i.Model(au ? Auto.Model(pet.S.Rung) : pet.Cfg.Model);
+            List<Choice> l = new List<Choice>(); l.Add(new Choice("auto", "auto", au ? L.T("Chosen by Auto. Pick another and Auto turns off", "Diatur mode Auto. Pilih yang lain, Auto mati") : L.T("The default of the CLI", "Ikut bawaan CLI"), pet.Cfg.Effort == ""));
             foreach (string e in Config.Efforts) if (m == null || m.Efforts.Contains(e)) l.Add(new Choice(e, e, e == "low" ? L.T("Fastest", "Paling cepat") : e == "max" ? L.T("Deepest, uses the most", "Paling dalam, paling boros") : "", pet.Cfg.Effort == e));
             return l;
         }
@@ -575,12 +589,23 @@ namespace Meong
         public void PanelClosed() { status = null; if (!closing && !IsDisposed && Visible) { input.Focus(); ToEnd(); app.Ui.Post(delegate { if (!closing && !IsDisposed && Visible) Gated(); }, null); } }
         public void Later(int tab, string page) { app.Ui.Post(delegate { if (!closing) ShowStatus(tab, page); }, null); }
         public void CatRow(Action<StatusPanel> a) { app.Ui.Post(delegate { if (closing) return; ShowStatus(2, null); if (status != null) a(status); }, null); }
-        public void SetEffort(string v) { pet.Cfg.Effort = v == "auto" ? "" : v; app.Cfg.Save(); Info("Effort: " + v + L.T(". Used from the next message on.", ". Kepakai mulai pesan berikutnya.")); ToEnd(); }
+        public void SetEffort(string v)
+        {
+            bool off = v != "auto" && Auto.On(pet.Cfg); if (off) { pet.Cfg.Model = Auto.Model(pet.S.Rung); pet.S.Picked(); }
+            pet.Cfg.Effort = v == "auto" ? "" : v; app.Cfg.Save(); if (off) { pet.Refreshed(); Info(L.T("Auto is off. Model: ", "Auto mati. Model: ") + ModelName()); }
+            Info("Effort: " + v + L.T(". Used from the next message on.", ". Kepakai mulai pesan berikutnya.")); ToEnd(); }
         /// <summary>Turns the token saver on or off and tells what that means for the chat that is open.</summary>
         public string FlipSaver()
         {
             app.Cfg.Saver = !app.Cfg.Saver; app.Cfg.Save(); string s = app.Cfg.Saver ? L.T("Token saver is on", "Hemat token nyala") : L.T("Token saver is off", "Hemat token mati");
             return s + (pet.S.Known == null && !pet.S.Busy ? "." : L.T(", from the next new chat on.", ", mulai obrolan baru berikutnya."));
+        }
+        /// <summary>Turns showing chats in the Claude app on or off, for all cats.</summary>
+        public string FlipSync()
+        {
+            app.Cfg.Sync = !app.Cfg.Sync; app.Cfg.Save();
+            if (!app.Cfg.Sync) { foreach (PetForm p in app.Pets) p.S.Unsync(); return L.T("Sync is off. What was already synced stays in your Claude account until you delete it there.", "Sinkron mati. Yang udah kesinkron tetap ada di akun Claude lo sampai dihapus di sana."); }
+            return L.T("Sync is on, from your next message. Find the chat at claude.ai/code or in the Code tab of the Claude app. Replying from there works while this PC and Meong are on.", "Sinkron nyala, mulai pesan berikutnya. Obrolannya ada di claude.ai/code atau tab Code di app Claude. Balas dari sana bisa selama PC dan Meong nyala.");
         }
         bool told;
         /// <summary>Every step of the AI reads the whole chat again, so an old topic makes a new one expensive. Said once per chat.</summary>
@@ -596,7 +621,7 @@ namespace Meong
             if (c == null) { Terminal(null); return; }
             try { Gate.Window(c, "Login " + Cli.Label(ai), app.Ui, delegate { Gate.Forget(ai); if (!closing && !IsDisposed && Visible) Gated(); }); } catch (Exception e) { Info(e.Message); }
         }
-        public void Terminal(string session) { try { Cli.OpenTerminal(pet.Cfg, session); } catch (Exception e) { Info(e.Message); } }
+        public void Terminal(string session) { if (session != null) pet.S.Unsync(); try { Cli.OpenTerminal(pet.Cfg, session); } catch (Exception e) { Info(e.Message); } }
 
         void Suggest()
         {
@@ -973,13 +998,19 @@ namespace Meong
                     string v = k.Value as string ?? Json.Write(k.Value);
                     b.Append(Session.Safe(k.Key)).Append(v.IndexOf('\n') >= 0 ? ":\n" : ": ").Append(Session.Safe(v)).Append('\n');
                 }
-            permBox.Text = b.ToString().Replace("\r\n", "\n").Replace("\n", "\r\n"); permBox.Select(0, 0);
+            if (!r.Up) permBox.Text = b.ToString().Replace("\r\n", "\n").Replace("\n", "\r\n"); permBox.Select(0, 0);
             yes.Enabled = no.Enabled = all.Enabled = false; arm.Stop(); arm.Start(); perm.Visible = true; ToEnd();
         }
         void AllowNote() { Info(L.T("  Everything in this chat is allowed automatically. Turn off: /permissions", "  Semua izin di obrolan ini dikasih otomatis. Matiin: /permissions")); ToEnd(); }
+        /// <summary>Tells in the chat that the model "Auto" changed its level.</summary>
+        public void Climb(string s)
+        {
+            StreamEnd(); if (s != null) { Add("  " + s + "\n", th.Dim, ty.Small, th.Bg); Log.Add("i", s); }
+            Keep(); SendState(); ToEnd();
+        }
         void Answer(bool allow)
         {
-            PermReq r = asking; if (r == null) return;
+            PermReq r = asking; if (r == null) return; if (r.Up && !allow) { Climb(L.T("Stays on ", "Tetap di ") + Auto.Name(Auto.Top)); pet.S.Answer(r, false); return; } if (r.Up) { pet.S.Answer(r, true); return; }
             if (allow && Group() != null) Frozen(delegate { Step(" " + L.T("allowed", "diizinkan")); });
             else Add("  " + (allow ? L.T("allowed", "diizinkan") : L.T("denied", "ditolak")) + "\n", allow ? th.Dim : th.Error, ty.Small, th.Bg);
             Log.Add("i", allow ? L.T("allowed", "diizinkan") : L.T("denied", "ditolak")); pet.S.Answer(r, allow);
